@@ -11,3 +11,6 @@ output
 *exr
 *csv
 *zip
+
+# Daily work logs (local, shared across branches)
+logs/
