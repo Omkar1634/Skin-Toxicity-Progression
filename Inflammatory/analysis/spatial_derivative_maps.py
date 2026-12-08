@@ -1,6 +1,6 @@
 """
-derivative_maps.py
-==================
+spatial_derivative_maps.py
+==========================
 Generates spatial ΔE* heatmaps (pixel-wise colour-change maps) for
 representative faces from each Fitzpatrick phototype, at each grade step.
 
@@ -13,7 +13,7 @@ Produces three figures:
   fig_deriv_C_grayscale.png  — ΔL* diverging map (Alessio's suggestion)
 
 Set the three paths at the top, then run:
-    python derivative_maps.py
+    python spatial_derivative_maps.py
 """
 
 import os

@@ -2,7 +2,7 @@ BioSkin/
 FFHQ-UV/
 .history/
 Erythema Code/
-_pycache_/
+__pycache__/
 output 
 
 *png
