@@ -5,6 +5,24 @@ Update this file whenever a script is added, renamed or removed.
 
 External code (not documented here): `BioSkin/` (skin model encoder/decoder), `FFHQ-UV/` (face albedo dataset and masks).
 
+## Folder structure
+
+```
+Erythema-Progression/
+├── Inflammatory/            # erythema generation + recipe experiments (run from this folder)
+│   ├── Config.yaml
+│   ├── erythema_sweep.py, batch_run.py, Binary_search_calibration_system.py, ...
+│   └── analysis/            # post-hoc analysis of generated faces (standalone, absolute paths)
+├── utils/                   # shared helpers, masks, skin-tone/ITA, diagnostic sweeps
+├── Erythema Code/           # first prototype notebooks (reference only)
+├── output/                  # all results (git-ignored)
+├── logs/                    # daily work logs (git-ignored, local only)
+├── FILES.md                 # this file
+└── test.py                  # scratch
+```
+
+The generation and experiment scripts stay directly in `Inflammatory/` on purpose. Other code imports them as `Inflammatory.<module>` (including the unmerged `Bruising-/-contusion` branch), `batch_run.py` runs `erythema_sweep.py` by its filename, and the scripts load `Config.yaml` from the folder they're run from. Moving them means updating all of those references together.
+
 ## 1. Choosing the faces (skin-tone sampling)
 
 | File | Purpose | Main output |
@@ -41,10 +59,10 @@ External code (not documented here): `BioSkin/` (skin model encoder/decoder), `F
 | `Inflammatory/analysis/master_csv.py` | Combines every `metadata_*.csv` file in `output/1200-identities`. | `master_metadata_1200.csv` |
 | `Inflammatory/analysis/1000_identitites_analysis.ipynb` | Statistics notebook for the 1000-face run. | — |
 | `Inflammatory/analysis/1200_identitites_analysis.ipynb` | Statistics notebook for the 1200-face run. | — |
-| `Inflammatory/image_derivative_analysis_v2.py` | ΔL\*, Δa\*, Δb\* and ΔE\* between consecutive grades, inside the mask. | `output/derivative_analysis/multichannel_metrics.csv` and heatmaps |
-| `Inflammatory/spaital_derivative_maps.py` | ΔE\* heatmaps for one representative face per Fitzpatrick type. Makes three figures: raw, normalised, and a ΔL\* grayscale version. | `output/derivative_maps/` |
-| `Inflammatory/sobel_derivative_maps.py` | Sobel edge maps in X, Y and magnitude for each grade, one figure per face. | `output/derivative_maps_sobel/` |
-| `Inflammatory/sobel_type_comparison.py` | Compares Sobel maps across Fitzpatrick types I–VI on one shared brightness scale, for absolute values and grade-to-grade changes. | `output/derivative_maps_sobel/type_comparison/` |
+| `Inflammatory/analysis/image_derivative_analysis_v2.py` | ΔL\*, Δa\*, Δb\* and ΔE\* between consecutive grades, inside the mask. | `output/derivative_analysis/multichannel_metrics.csv` and heatmaps |
+| `Inflammatory/analysis/spatial_derivative_maps.py` | ΔE\* heatmaps for one representative face per Fitzpatrick type. Makes three figures: raw, normalised, and a ΔL\* grayscale version. | `output/derivative_maps/` |
+| `Inflammatory/analysis/sobel_derivative_maps.py` | Sobel edge maps in X, Y and magnitude for each grade, one figure per face. | `output/derivative_maps_sobel/` |
+| `Inflammatory/analysis/sobel_type_comparison.py` | Compares Sobel maps across Fitzpatrick types I–VI on one shared brightness scale, for absolute values and grade-to-grade changes. | `output/derivative_maps_sobel/type_comparison/` |
 | `test.py` | Scratch file: merges derivative metrics with Fitzpatrick labels and builds summary tables. | `output/derivative_analysis/table*.csv` |
 
 ## 5. Helpers, settings and old code
@@ -66,4 +84,4 @@ These were duplicates. They can be recovered from git history if needed.
 | `Erythema Code/erythema_step1.py` | `Inflammatory/erythema_sweep.py` |
 | `Erythema Code/erythema_sweep1.py` | `Inflammatory/erythema_sweep.py` |
 | `utils/sweep2.py` | `utils/sweep_curve.py` |
-| `Inflammatory/image_derivative_analysis.py` (v1, Δa\* only) | `Inflammatory/image_derivative_analysis_v2.py` |
+| `Inflammatory/image_derivative_analysis.py` (v1, Δa\* only) | `Inflammatory/analysis/image_derivative_analysis_v2.py` |
