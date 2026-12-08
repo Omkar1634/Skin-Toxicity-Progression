@@ -1,0 +1,69 @@
+# Project file index
+
+What each file in this repo does, grouped by pipeline stage.
+Update this file whenever a script is added, renamed or removed.
+
+External code (not documented here): `BioSkin/` (skin model encoder/decoder), `FFHQ-UV/` (face albedo dataset and masks).
+
+## 1. Choosing the faces (skin-tone sampling)
+
+| File | Purpose | Main output |
+|---|---|---|
+| `utils/skin_tone.py` | Builds the butterfly mask and computes each face's ITA (skin-tone angle), then assigns a Fitzpatrick band. | Used by other scripts |
+| `utils/pre_scan_ita.py` | Run first. Scans all ~10k FFHQ-UV faces for ITA (about 10 min). | `ita_scan.csv` |
+| `utils/strattified-sample.py` | Picks 200 faces per Fitzpatrick type I–VI from `ita_scan.csv` (seed 42). | `selected_identities_stratified.csv` |
+| `utils/mask.py` | Builds the Gaussian or butterfly mask over the cheeks and nose where erythema is applied. | Mask array |
+
+## 2. Generating erythema (BioSkin chromophore editing)
+
+| File | Purpose | Main output |
+|---|---|---|
+| `Inflammatory/erythema_sweep.py` | **Main generator.** Adds erythema by editing the haemoglobin channel (never RGB) and renders grades 0–4. | Grade frames, montage, `erythema_sweep.csv`, control curve, chromophore composite |
+| `Inflammatory/erythema_sweep_clean.py` | A shorter, tidied-up version of the same sweep. Nothing calls it yet; `batch_run.py` still runs `erythema_sweep.py`. | Same as above |
+| `Inflammatory/batch_run.py` | Runs `erythema_sweep.py` for many faces, either the stratified CSV or all faces, with `--start`/`--end` to split the work. | `output/1200-identities/<face_id>/` |
+| `Inflammatory/Binary_search_calibration_system.py` | Binary-searches the haemoglobin amount, plus the oxygenation and eumelanin boosts, so each grade hits a target redness (a\*). | Calibrated amounts per grade |
+| `Inflammatory/Config.yaml` | Paths, mask files, chromophore indices and sweep settings for this folder. | — |
+
+## 3. Recipe experiments (which chromophore change produces redness)
+
+| File | Purpose |
+|---|---|
+| `Inflammatory/hemoglobin_direction.py` | Sweeps haemoglobin alone and measures the redness response. |
+| `Inflammatory/oxy_direction_test.py` | Holds haemoglobin fixed and sweeps only oxygenation, to see which direction makes the skin warmer or redder. |
+| `Inflammatory/mixes_sweep.py` | Sweeps haemoglobin and oxygenation together. |
+| `utils/sweep_curve.py` | Diagnostic sweep of each chromophore separately, scaled to how much room that face has to change. Records a\*/L\*/b\* and ΔE2000, saves images at fixed sweep levels, and builds a grid per face. |
+| `utils/redness_sanity_check.py` | Checks whether images are RGB or BGR so the redness formula uses the right channels. |
+
+## 4. Analysis
+
+| File | Purpose | Main output |
+|---|---|---|
+| `Inflammatory/analysis/master_csv.py` | Combines every `metadata_*.csv` file in `output/1200-identities`. | `master_metadata_1200.csv` |
+| `Inflammatory/analysis/1000_identitites_analysis.ipynb` | Statistics notebook for the 1000-face run. | — |
+| `Inflammatory/analysis/1200_identitites_analysis.ipynb` | Statistics notebook for the 1200-face run. | — |
+| `Inflammatory/image_derivative_analysis_v2.py` | ΔL\*, Δa\*, Δb\* and ΔE\* between consecutive grades, inside the mask. | `output/derivative_analysis/multichannel_metrics.csv` and heatmaps |
+| `Inflammatory/spaital_derivative_maps.py` | ΔE\* heatmaps for one representative face per Fitzpatrick type. Makes three figures: raw, normalised, and a ΔL\* grayscale version. | `output/derivative_maps/` |
+| `Inflammatory/sobel_derivative_maps.py` | Sobel edge maps in X, Y and magnitude for each grade, one figure per face. | `output/derivative_maps_sobel/` |
+| `Inflammatory/sobel_type_comparison.py` | Compares Sobel maps across Fitzpatrick types I–VI on one shared brightness scale, for absolute values and grade-to-grade changes. | `output/derivative_maps_sobel/type_comparison/` |
+| `test.py` | Scratch file: merges derivative metrics with Fitzpatrick labels and builds summary tables. | `output/derivative_analysis/table*.csv` |
+
+## 5. Helpers, settings and old code
+
+| File | Purpose |
+|---|---|
+| `utils/helper.py` | Shared functions: a\* calculation, average value inside the mask, control-curve plots, chromophore composite figures. |
+| `utils/grid_images.py` | Tiles a list of images into one grid image. |
+| `utils/Config.yaml` | Config for the scripts in `utils/`. |
+| `Erythema Code/erythema.ipynb`, `erythema11.ipynb` | Notebooks from the first prototype (kept for reference). |
+| `.vscode/settings.json` | VS Code Python environment settings. |
+
+## Removed (2026-12-08)
+
+These were duplicates. They can be recovered from git history if needed.
+
+| File | Replaced by |
+|---|---|
+| `Erythema Code/erythema_step1.py` | `Inflammatory/erythema_sweep.py` |
+| `Erythema Code/erythema_sweep1.py` | `Inflammatory/erythema_sweep.py` |
+| `utils/sweep2.py` | `utils/sweep_curve.py` |
+| `Inflammatory/image_derivative_analysis.py` (v1, Δa\* only) | `Inflammatory/image_derivative_analysis_v2.py` |
