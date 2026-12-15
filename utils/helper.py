@@ -18,14 +18,14 @@ import bioskin.utils.io as io
 import bioskin.spectrum.color_spectrum as color
 
 PARAM_NAMES = ['melanin', 'hemoglobin', 'epidermal_thickness',
-               'eumelanin_ratio', 'oxygenation']
+               'eumelanin_ratio', 'phi_h']
 
 PARAM_COLORMAPS = {
     'melanin':             'YlOrBr',
     'hemoglobin':          'Reds',
     'epidermal_thickness': 'Blues',
     'eumelanin_ratio':     'Oranges',
-    'oxygenation':         'RdYlGn_r',
+    'phi_h':               'RdYlGn_r',
 }
 
 def compute_a_star(flush_rgb, inside):
@@ -252,7 +252,7 @@ def save_chromophore_maps(sp_clean, sp_edited, shape, out_dir, suffix="",
         
         
 def save_montage(output_dir):
-    cea_labels = {0: "none", 1: "mild", 2: "moderate", 3: "severe", 4: "very_severe"}
+    cea_labels = CEA_LABELS
     panel_width = 240
     columns = []
 
@@ -281,7 +281,7 @@ def save_montage(output_dir):
 
         # stacked chromo column (saved separately now, so rebuild from individual maps)
         PARAM_NAMES_LOCAL = ["melanin", "hemoglobin", "epidermal_thickness",
-                             "eumelanin_ratio", "oxygenation"]
+                             "eumelanin_ratio", "phi_h"]
         chromo_tiles = [face]
         for pname in PARAM_NAMES_LOCAL:
             cp = os.path.join(output_dir, f"{pname}_{suffix}.png")
@@ -370,19 +370,20 @@ def ita_to_fitzpatrick(ita):
     if ita > -30:  return "V"
     return "VI"
 
+# Must match severity_parameter grade_1..grade_4 comments in Inflammatory/Config.yaml
 CEA_LABELS = {
-    0: "none",
-    1: "mild",
-    2: "moderate",
-    3: "severe",
-    4: "very_severe"
+    0: "clear",
+    1: "almost_clear",
+    2: "mild",
+    3: "moderate",
+    4: "severe",
 }
 
 def save_metadata_csv(
     output_dir,
     face_id,
     ita_result,           # dict from face_ita() — keys: ita, band
-    clean_chromophores,   # dict: melanin, hemoglobin, oxygenation, eumelanin
+    clean_chromophores,   # dict: melanin, hemoglobin, phi_h, phi_m
     clean_a_star,
     floor_a_star,
     face_ceiling_delta,
@@ -401,7 +402,7 @@ def save_metadata_csv(
     "face_id", "cea_grade", "severity_label",
     "erythema_type", "erythema_pattern", "clinical_analogue",
     "ita", "ita_band", "fitzpatrick_est",
-    "melanin_vm", "hemoglobin_vb", "oxygenation", "eumelanin_ratio",
+    "melanin_vm", "hemoglobin_vb", "phi_h", "phi_m",
     "residual_amp", "delta_a_star",
     "contrast", "hemo_after", "mel_drift", "out_drift", "oxy_out_drift", "eu_out_drift",
     "mask_type", "pipeline_version"
@@ -422,8 +423,8 @@ def save_metadata_csv(
         "fitzpatrick_est":     ita_to_fitzpatrick(ita_result["ita"]),
         "melanin_vm":          round(clean_chromophores["melanin"],     4),
         "hemoglobin_vb":       round(clean_chromophores["hemoglobin"],  4),
-        "oxygenation":         round(clean_chromophores["oxygenation"], 4),
-        "eumelanin_ratio":     round(clean_chromophores["eumelanin"],   4),
+        "phi_h":               round(clean_chromophores["phi_h"],       4),
+        "phi_m":               round(clean_chromophores["phi_m"],       4),
         "residual_amp": 0.0, 
         "delta_a_star": 0.0,
         "contrast": 0.0,
@@ -451,8 +452,8 @@ def save_metadata_csv(
             "fitzpatrick_est":     ita_to_fitzpatrick(ita_result["ita"]),
             "melanin_vm":          round(clean_chromophores["melanin"],     4),
             "hemoglobin_vb":       round(clean_chromophores["hemoglobin"],  4),
-            "oxygenation":         round(clean_chromophores["oxygenation"], 4),
-            "eumelanin_ratio":     round(clean_chromophores["eumelanin"],   4),
+            "phi_h":               round(clean_chromophores["phi_h"],       4),
+            "phi_m":               round(clean_chromophores["phi_m"],       4),
             "residual_amp":  round(grade["amp"], 6),
             "delta_a_star":  round(grade["delta_a_star"], 4),
             # CEA 1-4 rows — replace the drift/contrast lines with:

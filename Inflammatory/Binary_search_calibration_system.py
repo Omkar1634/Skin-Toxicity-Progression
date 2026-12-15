@@ -20,9 +20,9 @@ def apply_reciep(skin_props, mask_flat, bio_skin, A,C,amp):
     # 1) Hemoglobin flush 
     sp[:, HEMO] = torch.clamp(sp[:, HEMO] + float(amp) * mask_flat, 0.0, 1.0)
 
-    sp[:, OXY] = torch.clamp(sp[:, OXY] + float(A["OXY_Boost"]) * mask_flat, 0.0, 1.0)
+    sp[:, OXY] = torch.clamp(sp[:, OXY] + float(A["PHI_H_DELTA"]) * mask_flat, 0.0, 1.0)
 
-    sp[:, EU] = torch.clamp(sp[:, EU] + float(A["EU_Boost"]) * mask_flat, 0.0, 1.0)
+    sp[:, EU] = torch.clamp(sp[:, EU] + float(A["PHI_M_DELTA"]) * mask_flat, 0.0, 1.0)
     
     _, flush_rgb, _, _ = bio_skin.skin_props_to_reflectance(sp)
 

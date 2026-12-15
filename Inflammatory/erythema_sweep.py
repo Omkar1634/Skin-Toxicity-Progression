@@ -144,9 +144,9 @@ def main():
     # ── PUT THE FLOOR BLOCK HERE ────────────────────────────────────
     sp_floor = skin_props.clone()
     sp_floor[:, chromophore["MELANIN_TYPE_INDEX"]] = torch.clamp(
-        sp_floor[:, chromophore["MELANIN_TYPE_INDEX"]] + float(amplitude["EU_Boost"]) * mask_flat, 0, 1)
+        sp_floor[:, chromophore["MELANIN_TYPE_INDEX"]] + float(amplitude["PHI_M_DELTA"]) * mask_flat, 0, 1)
     sp_floor[:, chromophore["HAEMO_TYPE_INDEX"]] = torch.clamp(
-        sp_floor[:, chromophore["HAEMO_TYPE_INDEX"]] + float(amplitude["OXY_Boost"]) * mask_flat, 0, 1)
+        sp_floor[:, chromophore["HAEMO_TYPE_INDEX"]] + float(amplitude["PHI_H_DELTA"]) * mask_flat, 0, 1)
     _, floor_rgb, _, _ = bio_skin.skin_props_to_reflectance(sp_floor)
     floor_a_star = compute_a_star(floor_rgb, inside)
     #print(f"[p1] recipe floor a* = {floor_a_star:.4f}  floor Δa* = {floor_a_star - clean_a_star:.4f}")
@@ -220,8 +220,8 @@ def main():
     clean_chromophores = {
         "melanin":    clean_melanin,
         "hemoglobin": clean_hemoglobin,
-        "oxygenation":clean_oxygenation,
-        "eumelanin":  clean_eumelanin,
+        "phi_h":      clean_oxygenation,
+        "phi_m":      clean_eumelanin,
     }
     save_metadata_csv(
         output_dir         = output_dir,

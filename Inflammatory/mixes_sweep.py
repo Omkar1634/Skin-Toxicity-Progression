@@ -37,8 +37,8 @@ def run_hemoglobin_oxy_direction(skin_props, mask_flat, mask, inside, outside,
 
 
     Amplitude= A
-    print(F"\n OXY boost at {Amplitude['OXY_Boost']:.3f}")
-    print(F"\n EU boost at {Amplitude['EU_Boost']:.3f}")
+    print(F"\n PHI_H_DELTA at {Amplitude['PHI_H_DELTA']:.3f}")
+    print(F"\n PHI_M_DELTA at {Amplitude['PHI_M_DELTA']:.3f}")
 
 
     hemo_clean_in = in_mask_mean(skin_props[:, HEMO], inside)
@@ -60,9 +60,9 @@ def run_hemoglobin_oxy_direction(skin_props, mask_flat, mask, inside, outside,
         # 1) Hemoglobin flush 
         sp[:, HEMO] = torch.clamp(sp[:, HEMO] + float(amp) * mask_flat, 0.0, 1.0)
     
-        sp[:, OXY] = torch.clamp(sp[:, OXY] + float(Amplitude["OXY_Boost"]) * mask_flat, 0.0, 1.0)
+        sp[:, OXY] = torch.clamp(sp[:, OXY] + float(Amplitude["PHI_H_DELTA"]) * mask_flat, 0.0, 1.0)
         
-        sp[:, EU] = torch.clamp(sp[:, EU] + float(Amplitude["EU_Boost"]) * mask_flat, 0.0, 1.0)
+        sp[:, EU] = torch.clamp(sp[:, EU] + float(Amplitude["PHI_M_DELTA"]) * mask_flat, 0.0, 1.0)
         
         _, flush_rgb, _, _ = bio_skin.skin_props_to_reflectance(sp)
         
