@@ -40,14 +40,13 @@ import torch
 import cv2
 import argparse
 import datetime 
-from utils.helper import  compute_a_star, in_mask_mean, make_chromophore_composite, PARAM_NAMES, PARAM_COLORMAPS, save_chromophore_column, save_montage, save_control_curve, save_control_allcurve, save_metadata_csv,ita_to_fitzpatrick, save_chromophore_maps
+from utils.helper import  compute_a_star, compute_lab_star, in_mask_mean, make_chromophore_composite, PARAM_NAMES, PARAM_COLORMAPS, save_chromophore_column, save_montage, save_control_curve, save_control_allcurve, save_metadata_csv,ita_to_fitzpatrick, save_chromophore_maps
 from Inflammatory.oxy_direction_test import run_oxy_direction_test
 from Inflammatory.hemoglobin_direction import run_hemoglobin_direction
 from Inflammatory.mixes_sweep import run_hemoglobin_oxy_direction
 from utils.mask import butterfly_mask, build_gaussian_mask
 from utils.skin_tone import face_ita
 import yaml 
-from Inflammatory.Binary_search_calibration_system import calibrate_grade, apply_reciep
 BIOSKIN_REPO = None
 
 if BIOSKIN_REPO and BIOSKIN_REPO not in sys.path:
@@ -62,7 +61,6 @@ import bioskin.utils.io as io
 
 MAX_WIDTH    = 800
 BATCH_SIZE   = 512000
-COMPOSITE_AMP = None  # None = last level, or float = specific level for composite
 
 def parse_args():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -137,152 +135,56 @@ def main():
     outside = ~inside
     
     
-    # print(f"Computing the a* value for the flush_rgb image using OpenCV's LAB conversion.")
-    clean_a_star = compute_a_star(reference_rgb, inside)
-    #print(f"[p1] clean a* = {clean_a_star:.4f}")
-    
-    # ── PUT THE FLOOR BLOCK HERE ────────────────────────────────────
-    sp_floor = skin_props.clone()
-    sp_floor[:, chromophore["MELANIN_TYPE_INDEX"]] = torch.clamp(
-        sp_floor[:, chromophore["MELANIN_TYPE_INDEX"]] + float(amplitude["PHI_M_DELTA"]) * mask_flat, 0, 1)
-    sp_floor[:, chromophore["HAEMO_TYPE_INDEX"]] = torch.clamp(
-        sp_floor[:, chromophore["HAEMO_TYPE_INDEX"]] + float(amplitude["PHI_H_DELTA"]) * mask_flat, 0, 1)
-    _, floor_rgb, _, _ = bio_skin.skin_props_to_reflectance(sp_floor)
-    floor_a_star = compute_a_star(floor_rgb, inside)
-    #print(f"[p1] recipe floor a* = {floor_a_star:.4f}  floor Δa* = {floor_a_star - clean_a_star:.4f}")
-    
-    
-    probe_amps   = [0.02, 0.05, 0.08, 0.12, 0.18, 0.25, 0.35]
-    probe_deltas = []
-    for a in probe_amps:
-        flush = apply_reciep(skin_props, mask_flat, bio_skin, amplitude, chromophore, a)
-        probe_deltas.append(compute_a_star(flush, inside) - floor_a_star)
-    peak_idx  = int(np.argmax(probe_deltas))
-    face_high = probe_amps[peak_idx]
-    max_delta = probe_deltas[peak_idx]
-    #print(f"[p1] face ceiling: amp={face_high:.3f}  max Δa*={max_delta:.3f}")
+    # ── single colour baseline: the CLEAN render ──────────────────
+    clean_L_star, clean_a_star, clean_b_star = compute_lab_star(reference_rgb, inside)
 
-    
-        # ── calibration pre-pass ──────────────────────────────────────
-    severity   = config["severity_parameter"]
-    calibrated = {}
-    grade_names = list(severity.keys())
+    # ── dose schedule (severity_parameter = dose fraction per CEA grade) ──
+    severity = config["severity_parameter"]
+    grades = sorted((int(name.split("_")[1]), float(dose)) for name, dose in severity.items())
+    if not grades or grades[0] != (0, 0.0):
+        raise ValueError("severity_parameter must define grade_0: 0.0 (the null grade)")
+    dose_max = max(dose for _, dose in grades)
 
-    for i, (grade_name, target) in enumerate(severity.items()):
-        fraction      = (i + 1) / len(severity)
-        capped_target = min(target, max_delta * fraction)
-        amp, redness = calibrate_grade(
-            skin_props, mask_flat, bio_skin,
-            amplitude, chromophore,
-            redness_target=capped_target,
-            inside=inside,
-            clean_a_star=floor_a_star,
-            high=face_high,
-            tolerance=0.005,
-            max_iterations=6
-        )
-        calibrated[grade_name] = {"amp": float(amp), "redness": float(redness)}
-        #print(f"[calib] {grade_name}: amp={amp:.4f}  redness={redness:.4f}")
-
-    calibrated_levels = [calibrated[g]["amp"] for g in calibrated]
-    calibrated_grades = [
-        {
-            "amp":          calibrated[g]["amp"],
-            "delta_a_star": calibrated[g]["redness"]
-        }
-        for g in calibrated
-    ]
-
-    # ── save mask / chromo BEFORE metadata (no dependencies) ──────
+    # ── save mask / chromo maps ────────────────────────────────────
     bioskin_io.save_tensor_to_image(os.path.join(output_dir, "mask_feathered"), mask_flat.float(), shape, channels=1, cpu=use_cpu)
-    # save_chromophore_column(skin_props, skin_props, shape, os.path.join(output_dir, "original.png"))
     save_chromophore_maps(skin_props, skin_props, shape, output_dir, suffix=f"{face_id}")
 
-
-    # ── ITA + clean chromophores (must precede metadata) ──────────
+    # ── ITA (banding variable only) + clean chromophores ──────────
     ita_result = face_ita(paths["ALBEDO_PATH"], mask)
-    #print(f"[p1] Fitzpatrick skin tone: {ita_result['ita']:.2f} ({ita_result['band']})")
 
     BLOOD_VOLUME_INDEX = chromophore["BLOOD_VOLUME_INDEX"]
     melanin_index      = chromophore["MELANIN_INDEX"]
     HAEMO_TYPE_INDEX   = chromophore["HAEMO_TYPE_INDEX"]
     eumelanin_index    = chromophore["MELANIN_TYPE_INDEX"]
-    clean_hemoglobin   = in_mask_mean(skin_props[:, BLOOD_VOLUME_INDEX], inside)
-    clean_melanin      = in_mask_mean(skin_props[:, melanin_index],      inside)
-    clean_oxygenation  = in_mask_mean(skin_props[:, HAEMO_TYPE_INDEX],   inside)
-    clean_eumelanin    = in_mask_mean(skin_props[:, eumelanin_index],    inside)
-    #print(f"[p1] Original Hemoglobin = {clean_hemoglobin:.4f}")
-    #print(f"[p1] Original Melanin    = {clean_melanin:.4f}")
-    #print(f"[p1] Original Oxygenation = {clean_oxygenation:.4f}")
-    #print(f"[p1] Original Eumelanin  = {clean_eumelanin:.4f}")
-
-    # ── metadata CSV (all variables now defined) ──────────────────
     clean_chromophores = {
-        "melanin":    clean_melanin,
-        "hemoglobin": clean_hemoglobin,
-        "phi_h":      clean_oxygenation,
-        "phi_m":      clean_eumelanin,
+        "melanin":    in_mask_mean(skin_props[:, melanin_index],      inside),
+        "hemoglobin": in_mask_mean(skin_props[:, BLOOD_VOLUME_INDEX], inside),
+        "phi_h":      in_mask_mean(skin_props[:, HAEMO_TYPE_INDEX],   inside),
+        "phi_m":      in_mask_mean(skin_props[:, eumelanin_index],    inside),
     }
-    save_metadata_csv(
-        output_dir         = output_dir,
-        face_id            = face_id,
-        ita_result         = ita_result,
-        clean_chromophores = clean_chromophores,
-        clean_a_star       = clean_a_star,
-        floor_a_star       = floor_a_star,
-        face_ceiling_delta = max_delta,
-        calibrated_grades  = calibrated_grades,
-        mask_type          = "butterfly",
-        pipeline_version   = "v1.0"
-    )
 
-    # ── amplitude sweep ───────────────────────────────────────────
-    levels = np.round(np.arange(amplitude["AMP_START"],
-                                amplitude["AMP_STOP"] + amplitude["AMP_STEP"] / 2.0,
-                                amplitude["AMP_STEP"]), 3)
-    target_amplitude = float(levels[-1]) if COMPOSITE_AMP is None else float(COMPOSITE_AMP)
-    #print(f" amplitude start: {amplitude['AMP_START']:.3f}, stop: {amplitude['AMP_STOP']:.3f}, step: {amplitude['AMP_STEP']:.3f}")
-    #print(f"\n[sweep] amplitude levels: {list(levels)}")
-    #print(f"[sweep] target amplitude: {target_amplitude:.2f}")
-    sp_composite, amp_composite = None, None
-
+    # ── render + measure every grade (0-4) through the same recipe ─
     rows = run_hemoglobin_oxy_direction(
         skin_props=skin_props, mask_flat=mask_flat, mask=mask,
         inside=inside, outside=outside,
         bio_skin=bio_skin, ref_vis_rgb=reference_rgb,
         shape=shape, prog_dir=output_dir,
         io=bioskin_io, C=chromophore, A=amplitude, P=paths,
-        use_cpu=use_cpu, target_amp=calibrated_levels[-1],
-        hemo_levels=calibrated_levels, clean_a_star=clean_a_star,
+        grades=grades, dose_max=dose_max, use_cpu=use_cpu,
+        clean_lab=(clean_L_star, clean_a_star, clean_b_star),
     )
 
-    # build lookup by amp from the returned rows (no CSV needed)
-    sweep_rows = {round(float(r["residual_amp"]), 6): r for r in rows}
-
-    for grade in calibrated_grades:
-        sr = sweep_rows.get(round(grade["amp"], 6), {})
-        grade["contrast"]      = float(sr.get("in_mask_contrast",  0))
-        grade["hemo_after"]    = float(sr.get("hemo_in_after",     0))
-        grade["mel_drift"]     = float(sr.get("melanin_drift_in",  0))
-        grade["out_drift"]     = float(sr.get("hemo_drift_out",    0))
-        grade["oxy_out_drift"] = float(sr.get("oxy_drift_out",     0))
-        grade["eu_out_drift"]  = float(sr.get("eu_drift_out",      0))
-
-    # ── metadata CSV (all values now populated) ───────────────────
+    # ── metadata CSV: written once, after the sweep completes ─────
     save_metadata_csv(
         output_dir         = output_dir,
         face_id            = face_id,
         ita_result         = ita_result,
         clean_chromophores = clean_chromophores,
         clean_a_star       = clean_a_star,
-        floor_a_star       = floor_a_star,
-        face_ceiling_delta = max_delta,   # kept internally, just not in CSV
-        calibrated_grades  = calibrated_grades,
+        grade_rows         = rows,
         mask_type          = "butterfly",
-        pipeline_version   = "v1.0"
+        pipeline_version   = "v2.0",
     )
-    
-
 
     print("\nDONE. Outputs in:", paths["OUTPUT_DIR"])
 

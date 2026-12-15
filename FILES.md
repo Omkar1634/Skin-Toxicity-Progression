@@ -36,19 +36,19 @@ The generation and experiment scripts stay directly in `Inflammatory/` on purpos
 
 | File | Purpose | Main output |
 |---|---|---|
-| `Inflammatory/erythema_sweep.py` | **Main generator.** Adds erythema by editing the haemoglobin channel (never RGB) and renders grades 0–4. | Grade frames, montage, `erythema_sweep.csv`, control curve, chromophore composite |
-| `Inflammatory/erythema_sweep_clean.py` | A shorter, tidied-up version of the same sweep. Nothing calls it yet; `batch_run.py` still runs `erythema_sweep.py`. | Same as above |
+| `Inflammatory/erythema_sweep.py` | **Main generator.** Adds erythema in chromophore space (never RGB): each CEA grade 0–4 is a fixed dose fraction from `severity_parameter`, rendered through the same recipe. Writes `metadata_<face_id>.csv` once, after the sweep (`batch_run.py` treats it as "done"). | Grade frames, `metadata_<face_id>.csv`, `erythema_sweep.csv`, control curves, chromophore composite |
+| `Inflammatory/erythema_sweep_clean.py` | Older, shorter version of the sweep (pre dose re-anchoring). Nothing calls it; it still expects `AMP_START/STOP/STEP`, which the config no longer has. | Same as above |
 | `Inflammatory/batch_run.py` | Runs `erythema_sweep.py` for many faces, either the stratified CSV or all faces, with `--start`/`--end` to split the work. | `output/1200-identities/<face_id>/` |
-| `Inflammatory/Binary_search_calibration_system.py` | Binary-searches the haemoglobin amount, plus the oxygenation and eumelanin boosts, so each grade hits a target redness (a\*). | Calibrated amounts per grade |
+| `Inflammatory/Binary_search_calibration_system.py` | Holds the dose recipe (`build_recipe_props`, `apply_reciep`): Vb scaled by `1 + dose·mask`, φh/φm shifted by `PHI_H_DELTA`/`PHI_M_DELTA` ramped by dose/dose_max. No binary search any more; the filename is historical. | — |
 | `Inflammatory/Config.yaml` | Paths, mask files, chromophore indices and sweep settings for this folder. | — |
 
 ## 3. Recipe experiments (which chromophore change produces redness)
 
 | File | Purpose |
 |---|---|
-| `Inflammatory/hemoglobin_direction.py` | Sweeps haemoglobin alone and measures the redness response. |
+| `Inflammatory/hemoglobin_direction.py` | Sweeps haemoglobin alone and measures the redness response. Still expects `AMP_STEP`, which the config no longer has. |
 | `Inflammatory/oxy_direction_test.py` | Holds haemoglobin fixed and sweeps only oxygenation, to see which direction makes the skin warmer or redder. |
-| `Inflammatory/mixes_sweep.py` | Sweeps haemoglobin and oxygenation together. |
+| `Inflammatory/mixes_sweep.py` | `run_hemoglobin_oxy_direction`: renders and measures every grade for `erythema_sweep.py` (Δa\*/Δb\*/ΔL\* vs clean, φ-only floor a\*, requested/applied/realised ΔVb, clamp flag). |
 | `utils/sweep_curve.py` | Diagnostic sweep of each chromophore separately, scaled to how much room that face has to change. Records a\*/L\*/b\* and ΔE2000, saves images at fixed sweep levels, and builds a grid per face. |
 | `utils/redness_sanity_check.py` | Checks whether images are RGB or BGR so the redness formula uses the right channels. |
 

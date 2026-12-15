@@ -28,15 +28,13 @@ PARAM_COLORMAPS = {
     'phi_h':               'RdYlGn_r',
 }
 
-def compute_a_star(flush_rgb, inside):
+def compute_lab_star(flush_rgb, inside):
     """
-    Compute mean a* over in-mask pixels from BioSkin flush_rgb.
+    Mean CIELAB (L*, a*, b*) over in-mask pixels from BioSkin flush_rgb.
     flush_rgb: (N, 3) tensor, BGR order (ch0=B, ch1=G, ch2=R), linear float.
     inside: (N,) bool array — True for in-mask pixels.
-    Returns: float — mean a* over mask.
-    
+    Returns: (L*, a*, b*) floats; L* in 0..100, a*/b* signed.
     """
-    
     x = flush_rgb.detach().cpu().numpy()
     # BioSkin BGR → stack as RGB for cv2.COLOR_RGB2LAB
     b, g, r = x[:, 0], x[:, 1], x[:, 2]
@@ -51,11 +49,18 @@ def compute_a_star(flush_rgb, inside):
 
     # cvtColor needs (H, W, 3) — reshape to (N, 1, 3) then back
     lab = cv2.cvtColor(rgb_uint8.reshape(-1, 1, 3), cv2.COLOR_RGB2LAB).reshape(-1, 3)
+    lab = lab[inside].astype(np.float32)
 
-    # channel 1 is a* in OpenCV LAB, stored unsigned (0=−128, 128=0, 255=+127)
-    a_star = lab[:, 1].astype(np.float32) - 128.0
+    # OpenCV 8-bit LAB: L stored as L*·255/100; a*, b* offset by +128
+    L_star = lab[:, 0] * (100.0 / 255.0)
+    a_star = lab[:, 1] - 128.0
+    b_star = lab[:, 2] - 128.0
+    return float(L_star.mean()), float(a_star.mean()), float(b_star.mean())
 
-    return float(a_star[inside].mean())
+
+def compute_a_star(flush_rgb, inside):
+    """Mean a* over in-mask pixels (see compute_lab_star)."""
+    return compute_lab_star(flush_rgb, inside)[1]
 
 def save_control_curve(output_dir, rows, clean_hemoglobin):
     try:
@@ -63,14 +68,14 @@ def save_control_curve(output_dir, rows, clean_hemoglobin):
         matplotlib.use("Agg")
         import matplotlib.pyplot as plt
 
-        amplitudes = [row["residual_amp"] for row in rows]
+        amplitudes = [row.get("dose", row.get("residual_amp")) for row in rows]
         recovered = [row["hemo_in_after"] for row in rows]
         figure, axis = plt.subplots(figsize=(7, 4))
         axis.axhline(clean_hemoglobin, linestyle="--", color="gray",
                      label="clean in-mask hemoglobin")
         axis.plot(amplitudes, recovered, marker="o",
                   label="recovered in-mask hemoglobin")
-        axis.set_xlabel("residual amplitude (input)")
+        axis.set_xlabel("dose / amplitude (input)")
         axis.set_ylabel("in-mask hemoglobin (re-encoded)")
         axis.set_title("Erythema control curve")
         axis.legend()
@@ -90,7 +95,7 @@ def save_control_allcurve(output_dir, rows, clean_hemoglobin, clean_eumelanin, c
         matplotlib.use("Agg")
         import matplotlib.pyplot as plt
 
-        amplitudes  = [row["residual_amp"]   for row in rows]
+        amplitudes  = [row.get("dose", row.get("residual_amp")) for row in rows]
         hemo_after  = [row["hemo_in_after"]  for row in rows]
         eu_after    = [row["eu_in_after"]    for row in rows]   # new
         oxy_after   = [row["oxy_in_after"]   for row in rows]   # new
@@ -107,7 +112,7 @@ def save_control_allcurve(output_dir, rows, clean_hemoglobin, clean_eumelanin, c
         axis.plot(amplitudes, eu_after,   marker="s", color="orange",  label="eumelanin  (re-encoded)")
         axis.plot(amplitudes, oxy_after,  marker="^", color="green",  label="oxygenation (re-encoded)")
 
-        axis.set_xlabel("residual amplitude (input)")
+        axis.set_xlabel("dose / amplitude (input)")
         axis.set_ylabel("in-mask value (re-encoded)")
         axis.set_title("Erythema control curve — hemoglobin, eumelanin, oxygenation")
         axis.legend(fontsize=8)
@@ -370,7 +375,7 @@ def ita_to_fitzpatrick(ita):
     if ita > -30:  return "V"
     return "VI"
 
-# Must match severity_parameter grade_1..grade_4 comments in Inflammatory/Config.yaml
+# Must match severity_parameter grade_0..grade_4 comments in Inflammatory/Config.yaml
 CEA_LABELS = {
     0: "clear",
     1: "almost_clear",
@@ -385,15 +390,14 @@ def save_metadata_csv(
     ita_result,           # dict from face_ita() — keys: ita, band
     clean_chromophores,   # dict: melanin, hemoglobin, phi_h, phi_m
     clean_a_star,
-    floor_a_star,
-    face_ceiling_delta,
-    calibrated_grades,    # list of 4 dicts: [{amp, delta_a_star}, ...]
+    grade_rows,           # rows from run_hemoglobin_oxy_direction, one per CEA grade 0-4
     mask_type="butterfly",
-    pipeline_version="v1.0"
+    pipeline_version="v2.0",
 ):
     """
-    Writes one metadata CSV for this face covering all 5 rows
-    (CEA 0 = clean + CEA 1-4 = calibrated grades).
+    Write one row per CEA grade (0-4), every grade rendered through the same
+    dose recipe. All colour deltas are relative to the clean render.
+    Call this once, after the sweep: batch_run.py treats this file as "done".
     Output: <output_dir>/metadata_<face_id>.csv
     """
     import csv, os
@@ -403,43 +407,17 @@ def save_metadata_csv(
     "erythema_type", "erythema_pattern", "clinical_analogue",
     "ita", "ita_band", "fitzpatrick_est",
     "melanin_vm", "hemoglobin_vb", "phi_h", "phi_m",
-    "residual_amp", "delta_a_star",
+    "dose", "clean_a_star", "floor_a_star",
+    "delta_a_star", "delta_b_star", "delta_L_star",
+    "baseline_vb", "requested_dvb", "applied_dvb", "realised_dvb",
+    "vb_clamped", "vb_clamped_frac",
     "contrast", "hemo_after", "mel_drift", "out_drift", "oxy_out_drift", "eu_out_drift",
     "mask_type", "pipeline_version"
     ]
 
     rows = []
-
-    # ── CEA 0: clean face ──────────────────────────────────────────────────
-    rows.append({
-        "face_id":             face_id,
-        "cea_grade":           0,
-        "severity_label":      CEA_LABELS[0],
-        "erythema_type":       "vascular_erythema",
-        "erythema_pattern":    "butterfly",
-        "clinical_analogue":   "rosacea_inflammatory_flush",
-        "ita":                 round(ita_result["ita"], 4),
-        "ita_band":            ita_result["band"],
-        "fitzpatrick_est":     ita_to_fitzpatrick(ita_result["ita"]),
-        "melanin_vm":          round(clean_chromophores["melanin"],     4),
-        "hemoglobin_vb":       round(clean_chromophores["hemoglobin"],  4),
-        "phi_h":               round(clean_chromophores["phi_h"],       4),
-        "phi_m":               round(clean_chromophores["phi_m"],       4),
-        "residual_amp": 0.0, 
-        "delta_a_star": 0.0,
-        "contrast": 0.0,
-        "hemo_after": round(clean_chromophores["hemoglobin"], 4),
-        "mel_drift": 0.0, 
-        "out_drift": 0.0,
-        "oxy_out_drift": 0.0,
-        "eu_out_drift": 0.0,
-        "mask_type":           mask_type,
-        "pipeline_version":    pipeline_version,
-    })
-
-    # ── CEA 1-4: calibrated grades ─────────────────────────────────────────
-    for i, grade in enumerate(calibrated_grades):
-        cea = i + 1
+    for g in grade_rows:
+        cea = int(g["cea_grade"])
         rows.append({
             "face_id":             face_id,
             "cea_grade":           cea,
@@ -454,15 +432,24 @@ def save_metadata_csv(
             "hemoglobin_vb":       round(clean_chromophores["hemoglobin"],  4),
             "phi_h":               round(clean_chromophores["phi_h"],       4),
             "phi_m":               round(clean_chromophores["phi_m"],       4),
-            "residual_amp":  round(grade["amp"], 6),
-            "delta_a_star":  round(grade["delta_a_star"], 4),
-            # CEA 1-4 rows — replace the drift/contrast lines with:
-            "contrast":      round(grade.get("contrast",      0.0), 4),
-            "hemo_after":    round(grade.get("hemo_after",    0.0), 4),
-            "mel_drift":     round(grade.get("mel_drift",     0.0), 4),
-            "out_drift":     round(grade.get("out_drift",     0.0), 4),
-            "oxy_out_drift": round(grade.get("oxy_out_drift", 0.0), 4),
-            "eu_out_drift":  round(grade.get("eu_out_drift",  0.0), 4),
+            "dose":                round(g["dose"], 6),
+            "clean_a_star":        round(clean_a_star, 4),
+            "floor_a_star":        round(g["floor_a_star"], 4),
+            "delta_a_star":        round(g["delta_a_star"], 4),
+            "delta_b_star":        round(g["delta_b_star"], 4),
+            "delta_L_star":        round(g["delta_L_star"], 4),
+            "baseline_vb":         round(g["baseline_vb"],   4),
+            "requested_dvb":       round(g["requested_dvb"], 4),
+            "applied_dvb":         round(g["applied_dvb"],   4),
+            "realised_dvb":        round(g["realised_dvb"],  4),
+            "vb_clamped":          bool(g["vb_clamped"]),
+            "vb_clamped_frac":     round(g["vb_clamped_frac"], 4),
+            "contrast":            round(g["in_mask_contrast"], 4),
+            "hemo_after":          round(g["hemo_in_after"],    4),
+            "mel_drift":           round(g["melanin_drift_in"], 4),
+            "out_drift":           round(g["hemo_drift_out"],   4),
+            "oxy_out_drift":       round(g["oxy_drift_out"],    4),
+            "eu_out_drift":        round(g["eu_drift_out"],     4),
             "mask_type":           mask_type,
             "pipeline_version":    pipeline_version,
         })

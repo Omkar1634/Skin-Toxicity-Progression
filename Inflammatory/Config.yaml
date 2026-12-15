@@ -29,16 +29,14 @@ mask_parameter:
   COMPOSITE_AMP: None
 
 amplitude_parameter:
-  AMP_START: 0.01
-  AMP_STOP: 0.15
-  AMP_STEP: 0.04
   
   PHI_H_DELTA: -0.15   # Δφh (haemoglobin oxygenation, HAEMO_TYPE_INDEX) — negative = more deoxygenated
   PHI_M_DELTA: 0.10    # Δφm (eumelanin/pheomelanin ratio, MELANIN_TYPE_INDEX)
 
 
-severity_parameter:
-  grade_1: 0.5     # almost clear — Δa* increment
-  grade_2: 1.0     # mild
-  grade_3: 1.5     # moderate
-  grade_4: 2.5     # severe
+severity_parameter:   # dose fraction per CEA grade: Vb -> Vb*(1 + dose*mask); φh/φm ramp by dose/dose_max
+  grade_0: 0.0      # clear — null render (same path, dose 0)
+  grade_1: 0.15     # almost clear
+  grade_2: 0.40     # mild
+  grade_3: 0.80     # moderate
+  grade_4: 1.50     # severe
