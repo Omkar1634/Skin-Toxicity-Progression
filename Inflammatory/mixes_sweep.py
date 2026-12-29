@@ -3,7 +3,7 @@ import csv
 import numpy as np
 import torch
 import cv2
-from utils.helper import save_montage, save_control_curve,save_chromophore_maps,  print_composite_deltas,make_chromophore_composite, save_control_allcurve,save_chromophore_column, compute_a_star, compute_lab_star
+from utils.helper import save_montage, save_control_curve,save_chromophore_maps,  print_composite_deltas,make_chromophore_composite, save_control_allcurve,save_chromophore_column, compute_a_star, compute_lab_star, VB_EXP
 from Inflammatory.Binary_search_calibration_system import build_recipe_props
 
 
@@ -29,16 +29,18 @@ def run_hemoglobin_oxy_direction(skin_props, mask_flat, mask, inside, outside,
     dose_max  : largest dose; φh/φm ramp as dose/dose_max.
     clean_lab : (L*, a*, b*) in-mask means of the clean reference render.
 
-    Per-grade ΔVb diagnostics (in-mask means):
-      requested_dvb : Vb*(1+dose*mask) - Vb       (before clamping)
-      applied_dvb   : clamp(...) - Vb             (what the decoder received)
-      realised_dvb  : re-encoded Vb - re-encoded Vb at dose 0 (baseline_vb)
+    Per-grade ΔVb diagnostics, in PHYSICAL blood volume (channel ** VB_EXP), so
+    they compare directly with `dose`:
+      requested_dvb : requested Vb - clean Vb      (before clamping)
+      applied_dvb   : clamped Vb   - clean Vb      (what the decoder received)
+      realised_dvb  : re-encoded Vb - re-encoded Vb at dose 0 (baseline_vb_phys)
     requested != applied  -> clamping;  applied != realised -> optical saturation.
+    Means are taken AFTER warping, since mean(x)**4 != mean(x**4).
     """
-    HEMO = C["BLOOD_VOLUME_INDEX"]
-    MEL  = C["MELANIN_INDEX"]
-    OXY  = C["HAEMO_TYPE_INDEX"]
-    EU   = C["MELANIN_TYPE_INDEX"]
+    VB_INDEX = C["VB_INDEX"]
+    VM_INDEX  = C["VM_INDEX"]
+    phi_h  = C["PHI_H_INDEX"]
+    phi_m  = C["PHI_M_INDEX"]
 
     face_id = os.path.splitext(os.path.basename(P["ALBEDO_PATH"]))[0]
     clean_L, clean_a, clean_b = clean_lab
@@ -46,14 +48,16 @@ def run_hemoglobin_oxy_direction(skin_props, mask_flat, mask, inside, outside,
     print(F"\n PHI_H_DELTA at {A['PHI_H_DELTA']:.3f}")
     print(F"\n PHI_M_DELTA at {A['PHI_M_DELTA']:.3f}")
 
-    hemo_clean_in = in_mask_mean(skin_props[:, HEMO], inside)
-    mel_clean_in  = in_mask_mean(skin_props[:, MEL],  inside)
-    oxy_clean_in  = in_mask_mean(skin_props[:, OXY],  inside)
-    eu_clean_in   = in_mask_mean(skin_props[:, EU],   inside)
-    hemo_out_before = in_mask_mean(skin_props[:, HEMO], outside)
-    oxy_out_before  = in_mask_mean(skin_props[:, OXY],  outside)
-    eu_out_before   = in_mask_mean(skin_props[:, EU],   outside)
-    vb_clean_np = skin_props[:, HEMO].detach().cpu().numpy()[inside]
+    hemo_clean_in = in_mask_mean(skin_props[:, VB_INDEX], inside)
+    mel_clean_in  = in_mask_mean(skin_props[:, VM_INDEX],  inside)
+    phi_h_clean_in  = in_mask_mean(skin_props[:, phi_h],  inside)
+    phi_m_clean_in  = in_mask_mean(skin_props[:, phi_m],  inside)
+    hemo_out_before = in_mask_mean(skin_props[:, VB_INDEX], outside)
+    phi_h_out_before  = in_mask_mean(skin_props[:, phi_h],  outside)
+    phi_m_out_before   = in_mask_mean(skin_props[:, phi_m],   outside)
+    vb_clean_np   = skin_props[:, VB_INDEX].detach().cpu().numpy()[inside]
+    vb_clean_phys = vb_clean_np ** VB_EXP
+    vb_clean_in_phys = float(vb_clean_phys.mean())
 
     sp_composite, dose_composite = None, None
     rows = []
@@ -76,32 +80,39 @@ def run_hemoglobin_oxy_direction(skin_props, mask_flat, mask, inside, outside,
         _, floor_rgb, _, _ = bio_skin.skin_props_to_reflectance(sp_floor)
         floor_a_star = compute_a_star(floor_rgb, inside)
 
-        # requested vs applied Vb (clamping)
+        # requested vs applied Vb (clamping) -- channel space for the clamp test,
+        # physical space for the deltas.
         vb_req_np  = vb_requested.detach().cpu().numpy()[inside]
-        vb_app_np  = sp[:, HEMO].detach().cpu().numpy()[inside]
+        vb_app_np  = sp[:, VB_INDEX].detach().cpu().numpy()[inside]
         clamped    = vb_req_np > 1.0
+        vb_req_phys = vb_req_np ** VB_EXP
+        vb_app_phys = vb_app_np ** VB_EXP
 
         # re-encode
         sp_check = bio_skin.reflectance_to_skin_props(flush_rgb.float())
-        hemo_after_in = in_mask_mean(sp_check[:, HEMO], inside)
-        mel_after_in  = in_mask_mean(sp_check[:, MEL],  inside)
-        oxy_after_in  = in_mask_mean(sp_check[:, OXY],  inside)
-        eu_after_in   = in_mask_mean(sp_check[:, EU],   inside)
+        vb_after_in = in_mask_mean(sp_check[:, VB_INDEX], inside)
+        vb_after_in_phys = float(
+            (sp_check[:, VB_INDEX].detach().cpu().numpy()[inside] ** VB_EXP).mean())
+        mel_after_in  = in_mask_mean(sp_check[:, VM_INDEX],  inside)
+        phi_h_after_in  = in_mask_mean(sp_check[:, phi_h],  inside)
+        phi_m_after_in   = in_mask_mean(sp_check[:, phi_m],   inside)
 
         rows.append({
             'cea_grade': cea, 'dose': float(dose), 'in_mask_contrast': contrast,
-            'hemo_in_clean': hemo_clean_in, 'hemo_in_after': hemo_after_in,
-            'eu_in_after': eu_after_in, 'oxy_in_after': oxy_after_in,
-            'melanin_drift_in': mel_after_in - mel_clean_in,
-            'hemo_drift_out': in_mask_mean(sp_check[:, HEMO], outside) - hemo_out_before,
-            'oxy_drift_out':  in_mask_mean(sp_check[:, OXY],  outside) - oxy_out_before,
-            'eu_drift_out':   in_mask_mean(sp_check[:, EU],   outside) - eu_out_before,
+            'vb_in_clean': hemo_clean_in, 'vb_in_after': vb_after_in,
+            'vb_in_clean_phys': vb_clean_in_phys,
+            'vb_in_after_phys': vb_after_in_phys,
+            'phi_m_in_after': phi_m_after_in, 'phi_h_in_after': phi_h_after_in,
+            'vm_drift_in': mel_after_in - mel_clean_in,
+            'vb_drift_out': in_mask_mean(sp_check[:, VB_INDEX], outside) - hemo_out_before,
+            'phi_h_drift_out':  in_mask_mean(sp_check[:, phi_h],  outside) - phi_h_out_before,
+            'phi_m_drift_out':   in_mask_mean(sp_check[:, phi_m],   outside) - phi_m_out_before,
             'floor_a_star': floor_a_star,
             'delta_a_star': a_star - clean_a,
             'delta_b_star': b_star - clean_b,
             'delta_L_star': L_star - clean_L,
-            'requested_dvb': float((vb_req_np - vb_clean_np).mean()),
-            'applied_dvb':   float((vb_app_np - vb_clean_np).mean()),
+            'requested_dvb': float((vb_req_phys - vb_clean_phys).mean()),
+            'applied_dvb':   float((vb_app_phys - vb_clean_phys).mean()),
             'vb_clamped':      bool(clamped.any()),
             'vb_clamped_frac': float(clamped.mean()),
         })
@@ -114,10 +125,12 @@ def run_hemoglobin_oxy_direction(skin_props, mask_flat, mask, inside, outside,
     base = [r for r in rows if r['dose'] == 0.0]
     if not base:
         raise ValueError("grades must include a dose-0 grade to anchor baseline_vb")
-    baseline_vb = base[0]['hemo_in_after']
+    baseline_vb      = base[0]['vb_in_after']
+    baseline_vb_phys = base[0]['vb_in_after_phys']
     for r in rows:
-        r['baseline_vb']  = baseline_vb
-        r['realised_dvb'] = r['hemo_in_after'] - baseline_vb
+        r['baseline_vb']      = baseline_vb
+        r['baseline_vb_phys'] = baseline_vb_phys
+        r['realised_dvb']     = r['vb_in_after_phys'] - baseline_vb_phys
     print(f"[null] grade-0 delta a* = {base[0]['delta_a_star']:+.4f} (should be ~0)")
 
     # -- CSV --
@@ -128,7 +141,7 @@ def run_hemoglobin_oxy_direction(skin_props, mask_flat, mask, inside, outside,
 
     save_montage(prog_dir)
     save_control_curve(prog_dir, rows, hemo_clean_in)
-    save_control_allcurve(prog_dir, rows, hemo_clean_in, eu_clean_in, oxy_clean_in)
+    save_control_allcurve(prog_dir, rows, hemo_clean_in, phi_m_clean_in, phi_h_clean_in)
 
     if sp_composite is not None:
         composite_path = os.path.join(prog_dir, "erythema_chromophore_composite.png")

@@ -78,11 +78,11 @@ KNOBS = ("melanin", "hemo", "thick", "eu", "oxy")   # display order
 def channel_index(C):
     """Knob name -> skin_props column, from the YAML chromophore section."""
     return {
-        "melanin": C["MELANIN_INDEX"],
-        "hemo":    C["BLOOD_VOLUME_INDEX"],
-        "thick":   C["EPIDERMIS_THICKNESS_INDEX"],
-        "eu":      C["MELANIN_TYPE_INDEX"],
-        "oxy":     C["HAEMO_TYPE_INDEX"],
+        "melanin": C["VM_INDEX"],
+        "hemo":    C["VB_INDEX"],
+        "thick":   C["T_INDEX"],
+        "eu":      C["PHI_M_INDEX"],
+        "oxy":     C["PHI_H_INDEX"],
     }
 
 

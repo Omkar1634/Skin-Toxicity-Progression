@@ -28,16 +28,17 @@ from pathlib import Path
 # ─────────────────────────────────────────────
 # CONFIGURE THESE PATHS
 # ─────────────────────────────────────────────
-OUTPUT_FOLDER = r"D:\Github\PhD Code\Erythema-Progression\output\1200-identities"
+from _common import (resolve_paths, resolve_steps, load_face_index,
+                     grade_image_candidates, load_doses, step_label,
+                     mode_subfolder)
 
-METRICS_CSV   = r"D:\Github\PhD Code\Erythema-Progression\output\derivative_analysis_dark\multichannel_metrics.csv"
+OUTPUT_FOLDER, METRICS_CSV, SAVE_FOLDER = resolve_paths("derivative_maps_deltaE", __doc__)
+STEP_MODE, GRADE_STEPS = resolve_steps()
+DOSES = load_doses()
+SAVE_FOLDER = str(mode_subfolder(SAVE_FOLDER, STEP_MODE))
+OUTPUT_FOLDER = str(OUTPUT_FOLDER)
 
-SAVE_FOLDER   = r"D:\Github\PhD Code\Erythema-Progression\output\derivative_maps\sobel"
-# ─────────────────────────────────────────────
-
-os.makedirs(SAVE_FOLDER, exist_ok=True)
  
-GRADE_STEPS = [(0, 1), (1, 2), (2, 3), (3, 4)]
 FITZ_ORDER  = [1, 2, 3, 4, 5, 6]
 N_REPS      = 1   # representative faces per Fitzpatrick type
  
@@ -55,7 +56,7 @@ FITZ_SHORT = {1: "Fitz I", 2: "Fitz II", 3: "Fitz III",
  
 # Column layout: first column = original face, then one per grade step
 COL_LABELS = ["Original\n(Grade 0 baseline)"] + \
-             [f"Grade {a}→{b}\nΔE* map" for (a, b) in GRADE_STEPS]
+             [f"Grade {step_label(a, b, DOSES)}\nΔE* map" for (a, b) in GRADE_STEPS]
  
 # ─── helpers ──────────────────────────────────────────────────────────────────
  
@@ -79,20 +80,8 @@ def load_mask(identity_folder: Path):
  
  
 def _grade0_candidates(identity_id: str) -> list[Path]:
-    """All plausible disk locations for the grade-0 baseline image.
-    BioSkin outputs '{id}.png.jpeg' (double extension) — include that first."""
-    subfolder = Path(OUTPUT_FOLDER) / identity_id
-    root      = Path(OUTPUT_FOLDER)
-    paths = []
-    # double-extension variants first (BioSkin default output naming)
-    for ext in (".png.jpeg", ".png.jpg", ".png.exr"):
-        paths.append(subfolder / f"{identity_id}{ext}")
-        paths.append(root      / f"{identity_id}{ext}")
-    # standard single-extension fallbacks
-    for ext in (".jpeg", ".jpg", ".png"):
-        paths.append(subfolder / f"{identity_id}{ext}")
-        paths.append(root      / f"{identity_id}{ext}")
-    return paths
+    """Grade 0 is the dose-0 render (cea_<id>_0), same path as grades 1-4."""
+    return grade_image_candidates(Path(OUTPUT_FOLDER) / identity_id, identity_id, 0)
  
  
 def has_grade0(identity_id: str) -> bool:
@@ -164,8 +153,7 @@ def pick_representative(df, fitz, n=1):
  
 # ─── load CSV ─────────────────────────────────────────────────────────────────
  
-print("Loading metrics CSV …")
-df = pd.read_csv(METRICS_CSV)
+df = load_face_index(OUTPUT_FOLDER)
 print(f"  Shape: {df.shape}  |  Columns: {list(df.columns)}\n")
  
 ID_COL   = "face_id"   if "face_id"   in df.columns else "identity_id"

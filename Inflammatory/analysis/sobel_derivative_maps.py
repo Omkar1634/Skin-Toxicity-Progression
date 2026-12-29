@@ -26,27 +26,19 @@ from scipy.ndimage import sobel
 
 # ── Configure ─────────────────────────────────────────────────────────────────
 
-OUTPUT_FOLDER = r"D:\Github\PhD Code\Erythema-Progression\output\1200-identities"
-METRICS_CSV   = r"D:\Github\PhD Code\Erythema-Progression\output\derivative_analysis\multichannel_metrics.csv"
-SAVE_FOLDER   = r"D:\Github\PhD Code\Erythema-Progression\output\derivative_maps_sobel"
+from _common import resolve_paths, load_face_index, grade_image_candidates
 
-os.makedirs(SAVE_FOLDER, exist_ok=True)
+OUTPUT_FOLDER, METRICS_CSV, SAVE_FOLDER = resolve_paths("derivative_maps_sobel", __doc__)
+OUTPUT_FOLDER, SAVE_FOLDER = str(OUTPUT_FOLDER), str(SAVE_FOLDER)
+
 
 GRADES = [0, 1, 2, 3, 4]
 
 # ── Image loading (matches existing pipeline naming) ──────────────────────────
 
 def _grade0_candidates(identity_folder: Path, identity_id: str) -> list[Path]:
-    """Grade-0 candidates: double-extension first (BioSkin default), then standard."""
-    root = Path(OUTPUT_FOLDER)
-    paths = []
-    for ext in (".png.jpeg", ".png.jpg", ".png.exr"):
-        paths.append(identity_folder / f"{identity_id}{ext}")
-        paths.append(root / f"{identity_id}{ext}")
-    for ext in (".jpeg", ".jpg", ".png"):
-        paths.append(identity_folder / f"{identity_id}{ext}")
-        paths.append(root / f"{identity_id}{ext}")
-    return paths
+    """Grade 0 is the dose-0 render (cea_<id>_0), same path as grades 1-4."""
+    return grade_image_candidates(identity_folder, identity_id, 0)
 
 
 def load_grade_image(identity_folder: Path, identity_id: str, grade: int):
@@ -175,13 +167,8 @@ def plot_face(identity_id: str):
 # ── Main ──────────────────────────────────────────────────────────────────────
 
 def main():
-    print("Loading metrics CSV …")
-    df = pd.read_csv(METRICS_CSV)
-
-    ID_COL = "face_id" if "face_id" in df.columns else "identity_id"
-    df[ID_COL] = df[ID_COL].astype(str).str.zfill(6)
-
-    face_ids = df[ID_COL].unique()
+    df = load_face_index(OUTPUT_FOLDER)
+    face_ids = df["face_id"].unique()
     print(f"Found {len(face_ids)} faces\n")
 
     for fid in sorted(face_ids):

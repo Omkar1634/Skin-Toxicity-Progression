@@ -34,11 +34,16 @@ from scipy.ndimage import sobel
 
 # ── Configure ─────────────────────────────────────────────────────────────────
 
-OUTPUT_FOLDER = r"D:\Github\PhD Code\Erythema-Progression\output\1200-identities"
-METRICS_CSV   = r"D:\Github\PhD Code\Erythema-Progression\output\derivative_analysis\multichannel_metrics.csv"
-SAVE_FOLDER   = r"D:\Github\PhD Code\Erythema-Progression\output\derivative_maps_sobel\type_comparison"
+from _common import (resolve_paths, resolve_steps, load_face_index,
+                     grade_image_candidates, load_doses, step_label,
+                     mode_subfolder)
 
-os.makedirs(SAVE_FOLDER, exist_ok=True)
+OUTPUT_FOLDER, METRICS_CSV, SAVE_FOLDER = resolve_paths("derivative_maps_sobel_bytype", __doc__)
+STEP_MODE, STEPS = resolve_steps()
+DOSES = load_doses()
+SAVE_FOLDER = str(mode_subfolder(SAVE_FOLDER, STEP_MODE))
+OUTPUT_FOLDER = str(OUTPUT_FOLDER)
+
 
 GRADES = [0, 1, 2, 3, 4]
 
@@ -63,6 +68,11 @@ FITZ_BANDS = [
 # ── Image loading (matches existing pipeline naming) ──────────────────────────
 
 def _grade0_candidates(identity_folder: Path, identity_id: str) -> list[Path]:
+    """Grade 0 is the dose-0 render (cea_<id>_0), same path as grades 1-4."""
+    return grade_image_candidates(identity_folder, identity_id, 0)
+
+
+def _grade0_candidates_legacy(identity_folder: Path, identity_id: str) -> list[Path]:
     """Grade-0 candidates: double-extension first (BioSkin default), then standard."""
     root = Path(OUTPUT_FOLDER)
     paths = []
@@ -206,10 +216,10 @@ def build_face_data(identity_id: str):
         mags[g] = m * mask if mask is not None else m
 
     deltas = {}
-    for g in GRADES[:-1]:
-        if g in mags and (g + 1) in mags:
-            d = mags[g + 1] - mags[g]
-            deltas[(g, g + 1)] = d if SIGNED_DELTA else np.abs(d)
+    for ga, gb in STEPS:
+        if ga in mags and gb in mags:
+            d = mags[gb] - mags[ga]
+            deltas[(ga, gb)] = d if SIGNED_DELTA else np.abs(d)
 
     return {"original": originals.get(0), "mag": mags, "delta": deltas, "mask": mask}
 
@@ -286,7 +296,7 @@ def plot_figure_b(rows, data, save_path):
         lim = robust_vmax(panels)
         kw, cmap_label = dict(cmap=SOBEL_CMAP, vmin=0, vmax=lim), "absolute"
 
-    steps = [(g, g + 1) for g in GRADES[:-1]]
+    steps = STEPS
     n_rows, n_cols = len(rows), 1 + len(steps)
     fig = plt.figure(figsize=(3.0 * n_cols + 1.2, 3.0 * n_rows))
     gs = gridspec.GridSpec(n_rows, n_cols + 1, figure=fig,
@@ -314,7 +324,7 @@ def plot_figure_b(rows, data, save_path):
                 _blank(ax, f"{step[0]}>{step[1]}\nmissing")
             ax.set_xticks([]); ax.set_yticks([])
             if r == 0:
-                ax.set_title(f"Grade {step[0]}\u2192{step[1]}\n\u0394 Sobel",
+                ax.set_title(f"Grade {step_label(step[0], step[1], DOSES)}\n\u0394 Sobel",
                              fontsize=10, weight="bold")
 
     if im is not None:
@@ -333,8 +343,7 @@ def plot_figure_b(rows, data, save_path):
 # ── Main ──────────────────────────────────────────────────────────────────────
 
 def main():
-    print("Loading metrics CSV …")
-    df = pd.read_csv(METRICS_CSV)
+    df = load_face_index(OUTPUT_FOLDER)
 
     id_col = find_column(df, ["face_id", "identity_id", "id"])
     if id_col is None:

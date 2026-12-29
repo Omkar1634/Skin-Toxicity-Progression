@@ -26,8 +26,8 @@ def run_hemoglobin_direction(skin_props, mask_flat, mask, inside, outside,
                   np.round(np.arange(-0.15, 0.15 + 1e-9, 0.02), 3)
     """
 
-    HEMO = C["BLOOD_VOLUME_INDEX"]
-    MEL  = C["MELANIN_INDEX"]
+    HEMO = C["VB_INDEX"]
+    MEL  = C["VM_INDEX"]
     Amplitude= A
 
 
@@ -58,10 +58,10 @@ def run_hemoglobin_direction(skin_props, mask_flat, mask, inside, outside,
         contrast = float(torch.sqrt((diff ** 2).sum(dim=1)).mean().detach())
 
         sp_check = bio_skin.reflectance_to_skin_props(flush_rgb.float())
-        hemo_after_in = in_mask_mean(sp_check[:, C["BLOOD_VOLUME_INDEX"]], inside)
-        mel_after_in  = in_mask_mean(sp_check[:, C["MELANIN_INDEX"]], inside)
-        hemo_out_before = in_mask_mean(skin_props[:, C["BLOOD_VOLUME_INDEX"]], outside)
-        hemo_out_after  = in_mask_mean(sp_check[:, C["BLOOD_VOLUME_INDEX"]], outside)
+        hemo_after_in = in_mask_mean(sp_check[:, C["VB_INDEX"]], inside)
+        mel_after_in  = in_mask_mean(sp_check[:, C["VM_INDEX"]], inside)
+        hemo_out_before = in_mask_mean(skin_props[:, C["VB_INDEX"]], outside)
+        hemo_out_after  = in_mask_mean(sp_check[:, C["VB_INDEX"]], outside)
         mel_drift = mel_after_in - mel_clean_in
         out_drift = hemo_out_after - hemo_out_before
         redness    = _in_mask_redness(flush_rgb, inside)

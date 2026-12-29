@@ -152,15 +152,17 @@ def main():
     # ── ITA (banding variable only) + clean chromophores ──────────
     ita_result = face_ita(paths["ALBEDO_PATH"], mask)
 
-    BLOOD_VOLUME_INDEX = chromophore["BLOOD_VOLUME_INDEX"]
-    melanin_index      = chromophore["MELANIN_INDEX"]
-    HAEMO_TYPE_INDEX   = chromophore["HAEMO_TYPE_INDEX"]
-    eumelanin_index    = chromophore["MELANIN_TYPE_INDEX"]
+    BLOOD_VOLUME_INDEX = chromophore["VB_INDEX"]
+    melanin_index      = chromophore["VM_INDEX"]
+    HAEMO_TYPE_INDEX   = chromophore["PHI_H_INDEX"]
+    eumelanin_index    = chromophore["PHI_M_INDEX"]
     clean_chromophores = {
-        "melanin":    in_mask_mean(skin_props[:, melanin_index],      inside),
-        "hemoglobin": in_mask_mean(skin_props[:, BLOOD_VOLUME_INDEX], inside),
-        "phi_h":      in_mask_mean(skin_props[:, HAEMO_TYPE_INDEX],   inside),
-        "phi_m":      in_mask_mean(skin_props[:, eumelanin_index],    inside),
+        name: in_mask_mean(skin_props[:, chromophore[key]], inside)
+        for name, key in (("vm",    "VM_INDEX"),
+                          ("vb",    "VB_INDEX"),
+                          ("t",     "T_INDEX"),
+                          ("phi_m", "PHI_M_INDEX"),
+                          ("phi_h", "PHI_H_INDEX"))
     }
 
     # ── render + measure every grade (0-4) through the same recipe ─

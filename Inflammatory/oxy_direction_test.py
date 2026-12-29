@@ -45,9 +45,9 @@ def run_oxy_direction_test(skin_props, mask_flat, inside, outside,
     if oxy_levels is None:
         oxy_levels = np.round(np.arange(-0.15, 0.15 + 1e-9, 0.02), 3)
 
-    HEMO = C["BLOOD_VOLUME_INDEX"]
-    OXY  = C["HAEMO_TYPE_INDEX"]
-    MEL  = C["MELANIN_INDEX"]
+    HEMO = C["VB_INDEX"]
+    OXY  = C["PHI_H_INDEX"]
+    MEL  = C["VM_INDEX"]
 
     hemo_clean_in = _in_mask_mean(skin_props[:, HEMO], inside)
     oxy_clean_in  = _in_mask_mean(skin_props[:, OXY],  inside)

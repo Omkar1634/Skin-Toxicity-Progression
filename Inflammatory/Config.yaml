@@ -14,12 +14,13 @@ paths:
   mask_nosal : "D:\\Github\\PhD Code\\Erythema-Progression\\FFHQ-UV\\topo_assets\\nosal_base_mask.png"
   mask_nostril : "D:\\Github\\PhD Code\\Erythema-Progression\\FFHQ-UV\\topo_assets\\nostril_mask.png"
 
-chromophore_parameter:
-  MELANIN_INDEX: 0              # Vm — melanin volume fraction (unchanged)
-  BLOOD_VOLUME_INDEX: 1         # Vb — total blood volume fraction (was BLOOD_VOLUME_INDEX)
-  EPIDERMIS_THICKNESS_INDEX: 2  # t  — epidermal thickness in µm (unchanged)
-  MELANIN_TYPE_INDEX: 3         # φm — eumelanin/pheomelanin ratio (was MELANIN_TYPE_INDEX)
-  HAEMO_TYPE_INDEX: 4           # φh — deoxy/oxy-Hb fraction (was HAEMO_TYPE_INDEX)
+chromophore_parameter:   # Aliaga et al., CGF 42(4) 2023, Table 1 (see utils/helper.CHANNELS)
+  VM_INDEX: 0     # Vm    — melanin volume fraction (epidermis)
+  VB_INDEX: 1     # Vb    — blood volume fraction (dermis)
+  T_INDEX: 2      # t     — epidermal thickness (µm)
+  PHI_M_INDEX: 3  # φm    — melanin type ratio (eumelanin/pheomelanin)
+  PHI_H_INDEX: 4  # φh    — haemoglobin type ratio = DEOXYGENATED fraction;
+                  #         φh = 0 is fully oxygenated
 
 mask_parameter:
   MASK_CX_FRAC: 0.50
@@ -30,11 +31,17 @@ mask_parameter:
 
 amplitude_parameter:
   
-  PHI_H_DELTA: -0.15   # Δφh (haemoglobin oxygenation, HAEMO_TYPE_INDEX) — negative = more deoxygenated
-  PHI_M_DELTA: 0.10    # Δφm (eumelanin/pheomelanin ratio, MELANIN_TYPE_INDEX)
+  PHI_H_DELTA: -0.15   # Δφh — NEGATIVE moves φh toward 0 = toward OXYGENATED.
+                       #       This is the inflammatory flush direction. Do not
+                       #       flip the sign: φh is the deoxy fraction, per the
+                       #       dermal absorption term Vb(φh·µa_Hb + (1-φh)·µa_HbO2).
+  PHI_M_DELTA: 0.10    # Δφm — melanin type ratio (hue correction, non-physiological)
 
 
-severity_parameter:   # dose fraction per CEA grade: Vb -> Vb*(1 + dose*mask); φh/φm ramp by dose/dose_max
+severity_parameter:   # dose = fractional increase in PHYSICAL blood volume per CEA grade.
+                      # Vb channel -> Vb*(1 + dose*mask)**(1/4), because BioSkin
+                      # stores physical Vb as channel**4. φh/φm ramp by dose/dose_max
+                      # and need no such correction (they are unwarped).
   grade_0: 0.0      # clear — null render (same path, dose 0)
   grade_1: 0.15     # almost clear
   grade_2: 0.40     # mild

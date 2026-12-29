@@ -49,20 +49,24 @@ from scipy import stats
 # ══════════════════════════════════════════════════════════════════════════════
 
 
-INPUT_FOLDER    = r"D:\Github\PhD Code\Erythema-Progression\output\Dark-hypothesis_v3"
-OUTPUT_FOLDER   = r"D:\Github\PhD Code\Erythema-Progression\output\derivative_analysis_dark\\v3"
-SELECTED_CSV    = r"D:\Github\PhD Code\Erythema-Progression\Inflammatory\dark_skin_experiment.csv"
-REPLACEMENTS_CSV= r"D:\Github\PhD Code\Erythema-Progression\Inflammatory\replacements_fitz6.csv"
+from _common import (resolve_paths, resolve_steps, load_face_index,
+                     load_doses, step_label, mode_subfolder)
+
+INPUT_FOLDER, _METRICS_CSV, OUTPUT_FOLDER = resolve_paths("derivative_analysis", __doc__)
+STEP_MODE, STEPS = resolve_steps()
+DOSES = load_doses()
+OUTPUT_FOLDER = str(mode_subfolder(OUTPUT_FOLDER, STEP_MODE))
+INPUT_FOLDER = str(INPUT_FOLDER)
 
 FACE_IDS = None   # None = all faces; or e.g. ["000180", "000063"] for a quick test
 
 # ══════════════════════════════════════════════════════════════════════════════
 
 EPS = 1e-8
-GRADE_PAIRS = [(0,1,"0to1","0→1 (mild)"),
-               (1,2,"1to2","1→2 (moderate)"),
-               (2,3,"2to3","2→3 (severe)"),
-               (3,4,"3to4","3→4 (very severe)")]
+# Built from STEPS so cumulative and consecutive share one code path.
+# label carries the physical dose the step covers (see _common.step_label).
+GRADE_PAIRS = [(a, b, f"{a}to{b}", step_label(a, b, DOSES).replace("\n", " "))
+               for (a, b) in STEPS]
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -246,7 +250,8 @@ def process_face(face_dir: Path, output_dir: Path):
     face_out.mkdir(parents=True, exist_ok=True)
 
     # locate grade images
-    grade0 = find_image(face_dir, face_id)
+    # grade 0 = the dose-0 render, same recipe path as grades 1-4
+    grade0 = find_image(face_dir, f"cea_{face_id}_0") or find_image(face_dir, face_id)
     gradeN = [find_image(face_dir, f"cea_{face_id}_{g}") for g in range(1, 5)]
     all_paths = [grade0] + gradeN
 
@@ -401,25 +406,22 @@ def main():
 
     metrics = pd.DataFrame(all_rows)
 
-    # ── Metadata merge ────────────────────────────────────────────────────────
-    selected     = pd.read_csv(SELECTED_CSV)
-    replacements = pd.read_csv(REPLACEMENTS_CSV)
-
+    # ── Metadata merge: ITA / Fitzpatrick from the sweep's own metadata ──────
     metrics["face_id_int"] = (
         metrics["face_id"].astype(str).str.lstrip("0")
         .apply(lambda x: int(x) if x else 0)
     )
-    processed_ids = set(metrics["face_id_int"].unique())
+    index = load_face_index(INPUT_FOLDER)
+    index["face_id_int"] = index["face_id"].astype(int)
 
-    selected["face_id_int"]     = selected["face_id"].astype(int)
-    replacements["face_id_int"] = replacements["face_id"].astype(int)
-
-    lookup = pd.concat([
-        selected[selected["face_id_int"].isin(processed_ids)][["face_id_int","ita","fitzpatrick"]],
-        replacements[replacements["face_id_int"].isin(processed_ids)][["face_id_int","ita","fitzpatrick"]],
-    ], ignore_index=True).drop_duplicates(subset="face_id_int")
-
-    merged = metrics.merge(lookup, on="face_id_int", how="inner")
+    # left join: a face missing from the index keeps its metrics rather than
+    # being silently dropped (the old inner join against the side CSVs did drop them)
+    merged = metrics.merge(
+        index[["face_id_int", "ita", "ita_band", "fitzpatrick"]],
+        on="face_id_int", how="left")
+    unbanded = int(merged["fitzpatrick"].isna().sum())
+    if unbanded:
+        print(f"  [warn] {unbanded} rows have no ITA band in metadata")
     print(f"\nMerged: {merged['face_id_int'].nunique()} faces, {len(merged)} rows")
 
     # ── Save CSV ──────────────────────────────────────────────────────────────

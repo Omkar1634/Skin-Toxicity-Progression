@@ -17,16 +17,48 @@ from bioskin.bioskin import BioSkinInference
 import bioskin.utils.io as io
 import bioskin.spectrum.color_spectrum as color
 
-PARAM_NAMES = ['melanin', 'hemoglobin', 'epidermal_thickness',
-               'eumelanin_ratio', 'phi_h']
+# ── Canonical BioSkin channel order ───────────────────────────────────────
+# Aliaga et al., "A Hyperspectral Space of Skin Tones", CGF 42(4) 2023, Table 1:
+#   0 Vm    melanin volume fraction
+#   1 Vb    blood volume fraction
+#   2 t     epidermal thickness
+#   3 phi_m melanin type ratio (eumelanin/pheomelanin)
+#   4 phi_h haemoglobin type ratio -- the DEOXYGENATED fraction, so phi_h = 0
+#           is fully oxygenated. Per the paper's dermal absorption term
+#           Vb(phi_h*mu_a_Hb + (1 - phi_h)*mu_a_HbO2 + ...).
+#   5 occlusion (BioSkinAO only; never edited)
+#
+# NB: BioSkin's own parameter.SKIN_PROPS constant lists indices 3 and 4 in the
+# opposite order ("Blood Oxygenation" then "Melanin Type Ratio"), which
+# contradicts its own paper's Table 1. The paper is authoritative here; do not
+# "correct" this mapping against SKIN_PROPS or REGULAR_SKIN_*_VALUES.
+#
+# This dict is the single source of truth -- import it, never re-list the names.
+CHANNELS = {'vm': 0, 'vb': 1, 't': 2, 'phi_m': 3, 'phi_h': 4, 'occlusion': 5}
+
+# Parameter-space warp (bioskin/parameters/params_io.py):
+#   physical Vm = channel ** VM_EXP
+#   physical Vb = channel ** VB_EXP
+#   physical t  = T_MIN + channel * (T_MAX - T_MIN)
+# Channels 3 and 4 (phi_m, phi_h) are NOT warped -- they are stored as the real
+# ratios, so an additive delta on them is already in physical units.
+VM_EXP = 3
+VB_EXP = 4
+T_MIN, T_MAX = 0.001, 0.035
+
+PARAM_NAMES = ['vm', 'vb', 't', 'phi_m', 'phi_h']
 
 PARAM_COLORMAPS = {
-    'melanin':             'YlOrBr',
-    'hemoglobin':          'Reds',
-    'epidermal_thickness': 'Blues',
-    'eumelanin_ratio':     'Oranges',
-    'phi_h':               'RdYlGn_r',
+    'vm':    'YlOrBr',
+    'vb':    'Reds',
+    't':     'Blues',
+    'phi_m': 'Purples',
+    'phi_h': 'RdYlGn_r',
 }
+
+# Names used by outputs written before 2026-12-29, for reading old folders only.
+LEGACY_PARAM_NAMES = ['melanin', 'hemoglobin', 'epidermal_thickness',
+                      'eumelanin_ratio', 'oxygenation']
 
 def compute_lab_star(flush_rgb, inside):
     """
@@ -62,21 +94,21 @@ def compute_a_star(flush_rgb, inside):
     """Mean a* over in-mask pixels (see compute_lab_star)."""
     return compute_lab_star(flush_rgb, inside)[1]
 
-def save_control_curve(output_dir, rows, clean_hemoglobin):
+def save_control_curve(output_dir, rows, clean_vb):
     try:
         import matplotlib
         matplotlib.use("Agg")
         import matplotlib.pyplot as plt
 
         amplitudes = [row.get("dose", row.get("residual_amp")) for row in rows]
-        recovered = [row["hemo_in_after"] for row in rows]
+        recovered = [row["vb_in_after"] for row in rows]
         figure, axis = plt.subplots(figsize=(7, 4))
-        axis.axhline(clean_hemoglobin, linestyle="--", color="gray",
-                     label="clean in-mask hemoglobin")
+        axis.axhline(clean_vb, linestyle="--", color="gray",
+                     label="clean in-mask Vb")
         axis.plot(amplitudes, recovered, marker="o",
                   label="recovered in-mask hemoglobin")
         axis.set_xlabel("dose / amplitude (input)")
-        axis.set_ylabel("in-mask hemoglobin (re-encoded)")
+        axis.set_ylabel("in-mask Vb (re-encoded)")
         axis.set_title("Erythema control curve")
         axis.legend()
         axis.grid(alpha=0.3)
@@ -89,32 +121,32 @@ def save_control_curve(output_dir, rows, clean_hemoglobin):
         print(f"[out] skipped control curve: {error}")
         
 
-def save_control_allcurve(output_dir, rows, clean_hemoglobin, clean_eumelanin, clean_oxygenation):
+def save_control_allcurve(output_dir, rows, clean_vb, clean_phi_m, clean_phi_h):
     try:
         import matplotlib
         matplotlib.use("Agg")
         import matplotlib.pyplot as plt
 
         amplitudes  = [row.get("dose", row.get("residual_amp")) for row in rows]
-        hemo_after  = [row["hemo_in_after"]  for row in rows]
-        eu_after    = [row["eu_in_after"]    for row in rows]   # new
-        oxy_after   = [row["oxy_in_after"]   for row in rows]   # new
+        vb_after    = [row["vb_in_after"]    for row in rows]
+        phi_m_after = [row["phi_m_in_after"] for row in rows]   # new
+        phi_h_after = [row["phi_h_in_after"] for row in rows]   # new
 
         figure, axis = plt.subplots(figsize=(8, 4))
 
         # clean baselines as dashed horizontal lines
-        axis.axhline(clean_hemoglobin,  ls="--", color="red",    alpha=0.5, label="clean hemoglobin")
-        axis.axhline(clean_eumelanin,   ls="--", color="orange",  alpha=0.5, label="clean eumelanin")
-        axis.axhline(clean_oxygenation, ls="--", color="green",  alpha=0.5, label="clean oxygenation")
+        axis.axhline(clean_vb,    ls="--", color="red",    alpha=0.5, label="clean Vb")
+        axis.axhline(clean_phi_m, ls="--", color="purple", alpha=0.5, label="clean phi_m")
+        axis.axhline(clean_phi_h, ls="--", color="green",  alpha=0.5, label="clean phi_h")
 
         # recovered values per amplitude
-        axis.plot(amplitudes, hemo_after, marker="o", color="red",    label="hemoglobin (re-encoded)")
-        axis.plot(amplitudes, eu_after,   marker="s", color="orange",  label="eumelanin  (re-encoded)")
-        axis.plot(amplitudes, oxy_after,  marker="^", color="green",  label="oxygenation (re-encoded)")
+        axis.plot(amplitudes, vb_after,    marker="o", color="red",    label="Vb (re-encoded)")
+        axis.plot(amplitudes, phi_m_after, marker="s", color="purple", label="phi_m (re-encoded)")
+        axis.plot(amplitudes, phi_h_after, marker="^", color="green",  label="phi_h (re-encoded)")
 
         axis.set_xlabel("dose / amplitude (input)")
         axis.set_ylabel("in-mask value (re-encoded)")
-        axis.set_title("Erythema control curve — hemoglobin, eumelanin, oxygenation")
+        axis.set_title("Erythema control curve — Vb, phi_m, phi_h")
         axis.legend(fontsize=8)
         axis.grid(alpha=0.3)
         figure.tight_layout()
@@ -129,9 +161,9 @@ def save_control_allcurve(output_dir, rows, clean_hemoglobin, clean_eumelanin, c
 def print_composite_deltas(deltas):
     print("\n[composite] in-mask mean delta per chromophore (edited - clean):")
     for name in PARAM_NAMES:
-        if name == "hemoglobin":
+        if name == "vb":
             marker = "  <-- target"
-        elif name == "melanin":
+        elif name == "vm":
             marker = "  (should be ~0)"
         else:
             marker = ""
@@ -285,7 +317,7 @@ def save_montage(output_dir):
                     cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 2, cv2.LINE_AA)
 
         # stacked chromo column (saved separately now, so rebuild from individual maps)
-        PARAM_NAMES_LOCAL = ["melanin", "hemoglobin", "epidermal_thickness",
+        PARAM_NAMES_LOCAL = ["vm", "vb", "t",
                              "eumelanin_ratio", "phi_h"]
         chromo_tiles = [face]
         for pname in PARAM_NAMES_LOCAL:
@@ -388,7 +420,7 @@ def save_metadata_csv(
     output_dir,
     face_id,
     ita_result,           # dict from face_ita() — keys: ita, band
-    clean_chromophores,   # dict: melanin, hemoglobin, phi_h, phi_m
+    clean_chromophores,   # dict: vm, vb, t, phi_m, phi_h
     clean_a_star,
     grade_rows,           # rows from run_hemoglobin_oxy_direction, one per CEA grade 0-4
     mask_type="butterfly",
@@ -406,12 +438,13 @@ def save_metadata_csv(
     "face_id", "cea_grade", "severity_label",
     "erythema_type", "erythema_pattern", "clinical_analogue",
     "ita", "ita_band", "fitzpatrick_est",
-    "melanin_vm", "hemoglobin_vb", "phi_h", "phi_m",
+    "vm", "vb", "t", "phi_m", "phi_h",
     "dose", "clean_a_star", "floor_a_star",
     "delta_a_star", "delta_b_star", "delta_L_star",
-    "baseline_vb", "requested_dvb", "applied_dvb", "realised_dvb",
+    "baseline_vb", "baseline_vb_phys",
+    "requested_dvb", "applied_dvb", "realised_dvb",
     "vb_clamped", "vb_clamped_frac",
-    "contrast", "hemo_after", "mel_drift", "out_drift", "oxy_out_drift", "eu_out_drift",
+    "contrast", "vb_in_after", "vm_drift_in", "vb_drift_out", "phi_h_drift_out", "phi_m_drift_out",
     "mask_type", "pipeline_version"
     ]
 
@@ -428,28 +461,33 @@ def save_metadata_csv(
             "ita":                 round(ita_result["ita"], 4),
             "ita_band":            ita_result["band"],
             "fitzpatrick_est":     ita_to_fitzpatrick(ita_result["ita"]),
-            "melanin_vm":          round(clean_chromophores["melanin"],     4),
-            "hemoglobin_vb":       round(clean_chromophores["hemoglobin"],  4),
-            "phi_h":               round(clean_chromophores["phi_h"],       4),
-            "phi_m":               round(clean_chromophores["phi_m"],       4),
+            "vm":                  round(clean_chromophores["vm"],    4),
+            "vb":                  round(clean_chromophores["vb"],    4),
+            "t":                   round(clean_chromophores["t"],     4),
+            "phi_m":               round(clean_chromophores["phi_m"], 4),
+            "phi_h":               round(clean_chromophores["phi_h"], 4),
             "dose":                round(g["dose"], 6),
             "clean_a_star":        round(clean_a_star, 4),
             "floor_a_star":        round(g["floor_a_star"], 4),
             "delta_a_star":        round(g["delta_a_star"], 4),
             "delta_b_star":        round(g["delta_b_star"], 4),
             "delta_L_star":        round(g["delta_L_star"], 4),
-            "baseline_vb":         round(g["baseline_vb"],   4),
-            "requested_dvb":       round(g["requested_dvb"], 4),
-            "applied_dvb":         round(g["applied_dvb"],   4),
-            "realised_dvb":        round(g["realised_dvb"],  4),
+            # channel-space baseline, then PHYSICAL blood volume (channel**VB_EXP).
+            # The dvb columns are physical, so they compare directly with `dose`;
+            # they are small numbers, hence 6 dp.
+            "baseline_vb":         round(g["baseline_vb"],      4),
+            "baseline_vb_phys":    round(g["baseline_vb_phys"], 6),
+            "requested_dvb":       round(g["requested_dvb"],    6),
+            "applied_dvb":         round(g["applied_dvb"],      6),
+            "realised_dvb":        round(g["realised_dvb"],     6),
             "vb_clamped":          bool(g["vb_clamped"]),
             "vb_clamped_frac":     round(g["vb_clamped_frac"], 4),
             "contrast":            round(g["in_mask_contrast"], 4),
-            "hemo_after":          round(g["hemo_in_after"],    4),
-            "mel_drift":           round(g["melanin_drift_in"], 4),
-            "out_drift":           round(g["hemo_drift_out"],   4),
-            "oxy_out_drift":       round(g["oxy_drift_out"],    4),
-            "eu_out_drift":        round(g["eu_drift_out"],     4),
+            "vb_in_after":         round(g["vb_in_after"],      4),
+            "vm_drift_in":         round(g["vm_drift_in"],      4),
+            "vb_drift_out":        round(g["vb_drift_out"],     4),
+            "phi_h_drift_out":     round(g["phi_h_drift_out"],  4),
+            "phi_m_drift_out":     round(g["phi_m_drift_out"],  4),
             "mask_type":           mask_type,
             "pipeline_version":    pipeline_version,
         })
