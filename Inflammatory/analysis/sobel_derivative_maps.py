@@ -28,8 +28,9 @@ from scipy.ndimage import sobel
 
 from _common import resolve_paths, load_face_index, grade_image_candidates
 
-OUTPUT_FOLDER, METRICS_CSV, SAVE_FOLDER = resolve_paths("derivative_maps_sobel", __doc__)
-OUTPUT_FOLDER, SAVE_FOLDER = str(OUTPUT_FOLDER), str(SAVE_FOLDER)
+# Paths are resolved in main(), not at import, so erythema_sweep.py can import
+# plot_face() without this module parsing argv or creating folders.
+OUTPUT_FOLDER = SAVE_FOLDER = METRICS_CSV = None
 
 
 GRADES = [0, 1, 2, 3, 4]
@@ -68,7 +69,7 @@ def load_grade_image(identity_folder: Path, identity_id: str, grade: int):
 
 def load_mask(identity_folder: Path) -> np.ndarray | None:
     """Load feathered mask; returns float32 H×W in [0, 1], or None."""
-    for name in ("mask_feathered.png", "mask_feathered.jpg", "mask_feathered.jpeg"):
+    for name in ("mask_feathered.jpeg", "mask_feathered.jpg", "mask_feathered.png"):
         p = identity_folder / name
         if p.exists():
             m = io.imread(str(p))
@@ -108,8 +109,10 @@ def normalise(arr: np.ndarray) -> np.ndarray:
 
 # ── Per-face plot ─────────────────────────────────────────────────────────────
 
-def plot_face(identity_id: str):
-    identity_folder = Path(OUTPUT_FOLDER) / identity_id
+def plot_face(identity_id: str, identity_folder=None, save_folder=None):
+    identity_folder = Path(identity_folder) if identity_folder is not None \
+        else Path(OUTPUT_FOLDER) / identity_id
+    save_folder = Path(save_folder) if save_folder is not None else Path(SAVE_FOLDER)
     mask = load_mask(identity_folder)
 
     row_labels = ["Sobel X", "Sobel Y", "Magnitude"]
@@ -158,7 +161,7 @@ def plot_face(identity_id: str):
             if row == 0:
                 ax.set_title(f"Grade {grade}", fontsize=10)
 
-    save_path = os.path.join(SAVE_FOLDER, f"sobel_{identity_id}.png")
+    save_path = os.path.join(str(save_folder), f"sobel_{identity_id}.png")
     fig.savefig(save_path, dpi=150, bbox_inches="tight")
     plt.close(fig)
     print(f"  [saved] {save_path}\n")
@@ -167,6 +170,10 @@ def plot_face(identity_id: str):
 # ── Main ──────────────────────────────────────────────────────────────────────
 
 def main():
+    global OUTPUT_FOLDER, METRICS_CSV, SAVE_FOLDER
+    out, METRICS_CSV, save = resolve_paths("derivative_maps_sobel", __doc__)
+    OUTPUT_FOLDER, SAVE_FOLDER = str(out), str(save)
+
     df = load_face_index(OUTPUT_FOLDER)
     face_ids = df["face_id"].unique()
     print(f"Found {len(face_ids)} faces\n")

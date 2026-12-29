@@ -176,6 +176,23 @@ def main():
         clean_lab=(clean_L_star, clean_a_star, clean_b_star),
     )
 
+    # ── per-face derivative figures ───────────────────────────────
+    # Runs BEFORE the metadata CSV on purpose: batch_run.py treats that file as
+    # the done-marker, so a face is only "done" once it is analysed too. Any
+    # failure here is reported and skipped -- never lose a generated face.
+    an = config.get("analysis", {}) or {}
+    if an.get("PER_FACE_DERIVATIVES", True):
+        analysis_dir = os.path.join(os.path.dirname(os.path.abspath(__file__)), "analysis")
+        if analysis_dir not in sys.path:
+            sys.path.insert(0, analysis_dir)
+        for mode in (an.get("STEPS") or ["cumulative"]):
+            try:
+                from per_face import run_per_face
+                run_per_face(output_dir, face_id, mode)
+                print(f"[analysis] {mode} derivatives -> {output_dir}")
+            except Exception as error:
+                print(f"[analysis] SKIPPED ({mode}): {type(error).__name__}: {error}")
+
     # ── metadata CSV: written once, after the sweep completes ─────
     save_metadata_csv(
         output_dir         = output_dir,
@@ -188,7 +205,7 @@ def main():
         pipeline_version   = "v2.0",
     )
 
-    print("\nDONE. Outputs in:", paths["OUTPUT_DIR"])
+    print("\nDONE. Outputs in:", output_dir)
 
 
 if __name__ == "__main__":

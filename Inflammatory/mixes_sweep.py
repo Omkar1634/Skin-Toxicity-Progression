@@ -139,7 +139,7 @@ def run_hemoglobin_oxy_direction(skin_props, mask_flat, mask, inside, outside,
         w = csv.DictWriter(f, fieldnames=list(rows[0].keys()))
         w.writeheader(); w.writerows(rows)
 
-    save_montage(prog_dir)
+    save_montage(prog_dir, face_id)
     save_control_curve(prog_dir, rows, hemo_clean_in)
     save_control_allcurve(prog_dir, rows, hemo_clean_in, phi_m_clean_in, phi_h_clean_in)
 

@@ -288,20 +288,30 @@ def save_chromophore_maps(sp_clean, sp_edited, shape, out_dir, suffix="",
         cv2.imwrite(os.path.join(out_dir, fname), bgr)
         
         
-def save_montage(output_dir):
+def save_montage(output_dir, face_id=None):
     cea_labels = CEA_LABELS
     panel_width = 240
     columns = []
 
+    # The sweep writes renders as cea_<face_id>_<grade> and chromophore maps as
+    # <param>_cea_<face_id>_<grade>.png. Derive face_id from the folder when the
+    # caller does not supply it.
+    if face_id is None:
+        import glob as _glob
+        hits = _glob.glob(os.path.join(output_dir, "cea_*_0.*"))
+        if hits:
+            face_id = os.path.basename(hits[0]).split("_")[1]
+    if face_id is None:
+        print("[warn] montage: cannot determine face_id")
+        return
+
     for i in range(5):
         label = cea_labels[i]
-        suffix = f"cea{i}_{label}"
+        suffix = f"cea_{face_id}_{i}"
 
-        # face frame uses old numbering: "original" for 0, "1"/"2"/"3"/"4" for grades
-        frame_name = "original" if i == 0 else str(i)
         frame_path = None
-        for ext in (".jpeg", ".png", ""):   # no extension = check bare name
-            p = os.path.join(output_dir, frame_name + ext)
+        for ext in (".jpeg", ".jpg", ".png"):
+            p = os.path.join(output_dir, f"cea_{face_id}_{i}{ext}")
             if os.path.exists(p):
                 frame_path = p
                 break
@@ -317,10 +327,8 @@ def save_montage(output_dir):
                     cv2.FONT_HERSHEY_SIMPLEX, 0.5, (255, 255, 255), 2, cv2.LINE_AA)
 
         # stacked chromo column (saved separately now, so rebuild from individual maps)
-        PARAM_NAMES_LOCAL = ["vm", "vb", "t",
-                             "eumelanin_ratio", "phi_h"]
         chromo_tiles = [face]
-        for pname in PARAM_NAMES_LOCAL:
+        for pname in PARAM_NAMES:
             cp = os.path.join(output_dir, f"{pname}_{suffix}.png")
             if os.path.exists(cp):
                 tile = cv2.imread(cp)

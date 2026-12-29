@@ -38,6 +38,12 @@ amplitude_parameter:
   PHI_M_DELTA: 0.10    # Δφm — melanin type ratio (hue correction, non-physiological)
 
 
+analysis:
+  PER_FACE_DERIVATIVES: true     # run the per-face derivative figures in the sweep
+  STEPS: ["cumulative", "consecutive"]   # cumulative = every grade vs grade 0 (CEA/IGA-style);
+                                        # consecutive = adjacent-grade separability
+
+
 severity_parameter:   # dose = fractional increase in PHYSICAL blood volume per CEA grade.
                       # Vb channel -> Vb*(1 + dose*mask)**(1/4), because BioSkin
                       # stores physical Vb as channel**4. φh/φm ramp by dose/dose_max

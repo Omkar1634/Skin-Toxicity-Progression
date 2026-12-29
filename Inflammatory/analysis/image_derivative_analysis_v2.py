@@ -50,23 +50,25 @@ from scipy import stats
 
 
 from _common import (resolve_paths, resolve_steps, load_face_index,
-                     load_doses, step_label, mode_subfolder)
+                     load_doses, step_label, mode_subfolder,
+                     CUMULATIVE_STEPS)
 
-INPUT_FOLDER, _METRICS_CSV, OUTPUT_FOLDER = resolve_paths("derivative_analysis", __doc__)
-STEP_MODE, STEPS = resolve_steps()
-DOSES = load_doses()
-OUTPUT_FOLDER = str(mode_subfolder(OUTPUT_FOLDER, STEP_MODE))
-INPUT_FOLDER = str(INPUT_FOLDER)
-
+# Paths and step mode are resolved in main(), NOT at import time, so that
+# erythema_sweep.py can import process_face() without this module parsing argv
+# or creating folders as a side effect.
 FACE_IDS = None   # None = all faces; or e.g. ["000180", "000063"] for a quick test
 
 # ══════════════════════════════════════════════════════════════════════════════
 
 EPS = 1e-8
-# Built from STEPS so cumulative and consecutive share one code path.
-# label carries the physical dose the step covers (see _common.step_label).
-GRADE_PAIRS = [(a, b, f"{a}to{b}", step_label(a, b, DOSES).replace("\n", " "))
-               for (a, b) in STEPS]
+
+
+def build_grade_pairs(steps=None, doses=None):
+    """(ga, gb, name, label) per step. Label carries the physical dose covered."""
+    steps = steps or CUMULATIVE_STEPS
+    doses = doses if doses is not None else load_doses()
+    return [(a, b, f"{a}to{b}", step_label(a, b, doses).replace("\n", " "))
+            for (a, b) in steps]
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -93,13 +95,16 @@ def load_image_lab(path: str):
 def load_mask(face_dir: Path, target_shape: tuple):
     """
     Load butterfly mask as float32 [0,1].
-    Tries: mask_feathered → .png → .jpg → .jpeg
+    Tries .jpeg first (what the sweep writes), and checks the path exists
+    before handing it to cv2, which prints a C-level warning otherwise.
     Falls back to all-ones if not found.
     """
     base = str(face_dir / "mask_feathered")
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
-        for suffix in ["", ".png", ".jpg", ".jpeg"]:
+        for suffix in [".jpeg", ".jpg", ".png", ""]:
+            if not os.path.exists(base + suffix):
+                continue
             m = cv2.imread(base + suffix, cv2.IMREAD_GRAYSCALE)
             if m is not None:
                 m = cv2.resize(m, (target_shape[1], target_shape[0]))
@@ -243,10 +248,20 @@ def save_composite(all_deltas: list, mask: np.ndarray, save_path: str, face_id: 
 # Per-face processing
 # ─────────────────────────────────────────────────────────────────────────────
 
-def process_face(face_dir: Path, output_dir: Path):
-    """Process one face. Returns list of metric dicts (one per grade step)."""
-    face_id  = face_dir.name
-    face_out = output_dir / face_id
+def process_face(face_dir: Path, output_dir: Path, face_id=None,
+                 grade_pairs=None, nest_by_face=True):
+    """Process one face. Returns list of metric dicts (one per grade step).
+
+    face_id      : defaults to the folder name; pass it explicitly when the
+                   folder is not named after the face (interactive runs write
+                   to a timestamped folder).
+    grade_pairs  : from build_grade_pairs(); defaults to cumulative.
+    nest_by_face : False writes straight into output_dir, for the in-sweep call
+                   where output_dir is already inside the face's own folder.
+    """
+    face_id  = face_id or face_dir.name
+    grade_pairs = grade_pairs if grade_pairs is not None else build_grade_pairs()
+    face_out = (output_dir / face_id) if nest_by_face else output_dir
     face_out.mkdir(parents=True, exist_ok=True)
 
     # locate grade images
@@ -267,7 +282,7 @@ def process_face(face_dir: Path, output_dir: Path):
     rows       = []
     all_deltas = []
 
-    for ga, gb, name, label in GRADE_PAIRS:
+    for ga, gb, name, label in grade_pairs:
         dL, da, db, dE = channel_deltas(labs[ga], labs[gb])
         deltas = {"dL": dL, "da": da, "db": db, "dE": dE}
         all_deltas.append(deltas)
@@ -379,6 +394,13 @@ def print_summary(merged: pd.DataFrame):
 # ─────────────────────────────────────────────────────────────────────────────
 
 def main():
+    input_root, _metrics, out_root = resolve_paths("derivative_analysis", __doc__)
+    step_mode, steps = resolve_steps()
+    grade_pairs = build_grade_pairs(steps)
+    globals()["INPUT_FOLDER"] = str(input_root)
+    globals()["OUTPUT_FOLDER"] = str(mode_subfolder(out_root, step_mode))
+    globals()["GRADE_PAIRS"] = grade_pairs
+
     input_root  = Path(INPUT_FOLDER)
     output_root = Path(OUTPUT_FOLDER)
     output_root.mkdir(parents=True, exist_ok=True)
